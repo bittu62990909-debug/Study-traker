@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CurrencyRupee
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.MonetizationOn
@@ -652,11 +653,23 @@ private fun AdminPaymentRequestCard(
                     color = TextPrimary
                 )
                 if (request.studentEmail.isNotBlank()) {
-                    Text(
-                        text = request.studentEmail,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
-                    )
+                    Spacer(Modifier.height(2.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.Email,
+                            contentDescription = "Student email",
+                            tint = TealCrystal,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = request.studentEmail,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TealCrystal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
             Text(
@@ -778,6 +791,26 @@ private fun AdminStudentCard(
                             .padding(horizontal = 8.dp, vertical = 2.dp)
                     )
                 }
+                if (student.email.isNotBlank()) {
+                    Spacer(Modifier.height(3.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.Email,
+                            contentDescription = "Student email",
+                            tint = TealCrystal,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = student.email,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TealCrystal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Spacer(Modifier.height(2.dp))
                 Text(
                     text = "${student.studyTrack} · Focused ${formatDurationShort(student.totalFocusMinutes)} · ${student.distractionsBlocked} blocked",
                     style = MaterialTheme.typography.bodySmall,

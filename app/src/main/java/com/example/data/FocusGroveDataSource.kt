@@ -21,6 +21,7 @@ interface FocusGroveDataSource {
 
     suspend fun saveOnboardingProfile(
         userId: String,
+        email: String = "",
         displayName: String,
         studyTrack: String,
         dailyDistractionHours: Int,
@@ -28,6 +29,8 @@ interface FocusGroveDataSource {
         preferredStudyTime: String,
         existingProfile: UserProfile?
     ): Result<Unit>
+
+    suspend fun syncUserEmail(userId: String, email: String): Result<Unit>
 
     suspend fun updateStrictMode(userId: String, enabled: Boolean): Result<Unit>
 

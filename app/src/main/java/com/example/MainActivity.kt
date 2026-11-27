@@ -206,7 +206,6 @@ fun AppContent() {
             AuthScreen(
                 skipAutoSignIn = true,
                 isCloudMode = false,
-                initialName = localAuthStore.lastName(),
                 initialEmail = localAuthStore.lastEmail(),
                 onLocalSignIn = { name, email ->
                     localSession = localAuthStore.signIn(name, email)
@@ -607,6 +606,11 @@ private fun FocusGroveAuthenticatedShell(
                         speciesKey = profile.selectedTreeSpecies,
                         strictMode = profile.strictMode
                     )
+                }
+            }
+            LaunchedEffect(profile?.id, profile?.email, userEmail) {
+                if (profile != null) {
+                    viewModel.syncProfileEmailIfMissing(profile)
                 }
             }
             if (profile == null || !profile.onboardingCompleted || forceShowOnboarding) {

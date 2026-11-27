@@ -11,6 +11,7 @@ import com.google.firebase.firestore.ServerTimestamp
 data class UserProfile(
     @DocumentId val id: String = "",
     val userId: String = "",
+    val email: String = "",
     val displayName: String = "Student",
     val studyTrack: String = "College",
     val dailyDistractionHours: Int = 3,

@@ -168,6 +168,7 @@ class FocusGroveRepository(
 
     override suspend fun saveOnboardingProfile(
         userId: String,
+        email: String,
         displayName: String,
         studyTrack: String,
         dailyDistractionHours: Int,
@@ -178,6 +179,7 @@ class FocusGroveRepository(
         val path = "users/$userId"
         return try {
             val uid = requireUserId(userId)
+            val safeEmail = email.trim().take(120)
             val safeName = displayName.trim().ifBlank { "Student" }.take(60)
             val safeTrack = studyTrack.trim().ifBlank { "College" }.take(40)
             val safeDistraction = dailyDistractionHours.coerceIn(1, 16)
@@ -191,6 +193,7 @@ class FocusGroveRepository(
             if (existingProfile == null) {
                 val payload = mapOf(
                     "userId" to uid,
+                    "email" to safeEmail,
                     "displayName" to safeName,
                     "studyTrack" to safeTrack,
                     "dailyDistractionHours" to safeDistraction,
@@ -213,23 +216,46 @@ class FocusGroveRepository(
                 )
                 userDoc(uid).set(payload).await()
             } else {
-                userDoc(uid).update(
-                    mapOf(
-                        "displayName" to safeName,
-                        "studyTrack" to safeTrack,
-                        "dailyDistractionHours" to safeDistraction,
-                        "dailyStudyTargetMinutes" to safeTargetMin,
-                        "preferredStudyTime" to safeTime,
-                        "onboardingCompleted" to true,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+                val updateMap = mutableMapOf<String, Any>(
+                    "displayName" to safeName,
+                    "studyTrack" to safeTrack,
+                    "dailyDistractionHours" to safeDistraction,
+                    "dailyStudyTargetMinutes" to safeTargetMin,
+                    "preferredStudyTime" to safeTime,
+                    "onboardingCompleted" to true,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (safeEmail.isNotBlank()) {
+                    updateMap["email"] = safeEmail
+                }
+                userDoc(uid).update(updateMap).await()
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun syncUserEmail(userId: String, email: String): Result<Unit> {
+        val safeEmail = email.trim().take(120)
+        if (safeEmail.isBlank()) return Result.success(Unit)
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId(userId)
+            userDoc(uid).update(
+                mapOf(
+                    "email" to safeEmail,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
     }

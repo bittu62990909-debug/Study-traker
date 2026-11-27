@@ -52,6 +52,7 @@ service cloud.firestore {
 
     function isValidUserProfile(data, userId) {
       return data.userId is string && data.userId == userId &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 120)) &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
         data.studyTrack is string && data.studyTrack.size() >= 1 && data.studyTrack.size() <= 40 &&
         data.dailyDistractionHours is int && data.dailyDistractionHours >= 1 && data.dailyDistractionHours <= 16 &&
@@ -284,7 +285,7 @@ service cloud.firestore {
           'unlockedSpecies', 'createdAt', 'updatedAt'
         ]) &&
         incoming().keys().hasOnly([
-          'userId', 'displayName', 'studyTrack', 'dailyDistractionHours',
+          'userId', 'email', 'displayName', 'studyTrack', 'dailyDistractionHours',
           'dailyStudyTargetMinutes', 'preferredStudyTime', 'onboardingCompleted',
           'coins', 'currentStreak', 'bestStreak', 'totalFocusMinutes',
           'distractionsBlocked', 'strictMode', 'selectedTreeSpecies',
@@ -305,7 +306,7 @@ service cloud.firestore {
             isOwner(userId) && (
               // Action 1: Update onboarding / profile preferences (cannot touch subscription fields)
               incoming().diff(existing()).affectedKeys().hasOnly([
-                'displayName', 'studyTrack', 'dailyDistractionHours',
+                'email', 'displayName', 'studyTrack', 'dailyDistractionHours',
                 'dailyStudyTargetMinutes', 'preferredStudyTime', 'onboardingCompleted',
                 'strictMode', 'updatedAt'
               ]) ||

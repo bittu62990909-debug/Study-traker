@@ -72,6 +72,7 @@ class LocalFocusGroveRepository(
 
     override suspend fun saveOnboardingProfile(
         userId: String,
+        email: String,
         displayName: String,
         studyTrack: String,
         dailyDistractionHours: Int,
@@ -79,6 +80,7 @@ class LocalFocusGroveRepository(
         preferredStudyTime: String,
         existingProfile: UserProfile?
     ): Result<Unit> {
+        val safeEmail = email.trim().take(120)
         val safeName = displayName.trim().ifBlank { "Student" }.take(60)
         val safeTrack = studyTrack.trim().ifBlank { "College" }.take(40)
         val safeDistraction = dailyDistractionHours.coerceIn(1, 16)
@@ -92,10 +94,12 @@ class LocalFocusGroveRepository(
         val updated = (existingProfile ?: UserProfile(
             id = userId,
             userId = userId,
+            email = safeEmail,
             createdAt = ts
         )).copy(
             id = userId,
             userId = userId,
+            email = safeEmail.ifBlank { existingProfile?.email.orEmpty() },
             displayName = safeName,
             studyTrack = safeTrack,
             dailyDistractionHours = safeDistraction,
@@ -105,6 +109,16 @@ class LocalFocusGroveRepository(
             updatedAt = ts
         )
         persistProfile(userId, updated)
+        return Result.success(Unit)
+    }
+
+    override suspend fun syncUserEmail(userId: String, email: String): Result<Unit> {
+        val safeEmail = email.trim().take(120)
+        if (safeEmail.isBlank()) return Result.success(Unit)
+        val current = loadProfile(userId) ?: return Result.success(Unit)
+        if (current.email != safeEmail) {
+            persistProfile(userId, current.copy(email = safeEmail, updatedAt = nowTs()))
+        }
         return Result.success(Unit)
     }
 
@@ -549,6 +563,7 @@ class LocalFocusGroveRepository(
         val obj = JSONObject().apply {
             put("id", profile.id)
             put("userId", profile.userId)
+            put("email", profile.email)
             put("displayName", profile.displayName)
             put("studyTrack", profile.studyTrack)
             put("dailyDistractionHours", profile.dailyDistractionHours)
@@ -591,6 +606,7 @@ class LocalFocusGroveRepository(
             UserProfile(
                 id = o.optString("id", userId),
                 userId = o.optString("userId", userId),
+                email = o.optString("email", ""),
                 displayName = o.optString("displayName", "Student"),
                 studyTrack = o.optString("studyTrack", "College"),
                 dailyDistractionHours = o.optInt("dailyDistractionHours", 3),

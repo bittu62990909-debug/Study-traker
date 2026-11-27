@@ -12,10 +12,13 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import androidx.core.content.FileProvider
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
+import java.io.File
+import java.io.FileOutputStream
 import java.util.Locale
 
 data class KnownUpiApp(
@@ -35,7 +38,9 @@ object UpiPaymentHelper {
         KnownUpiApp("GPay", "com.google.android.apps.nbu.paisa.user"),
         KnownUpiApp("PhonePe", "com.phonepe.app"),
         KnownUpiApp("Paytm", "net.one97.paytm"),
-        KnownUpiApp("BHIM", "in.org.npci.upiapp")
+        KnownUpiApp("BHIM", "in.org.npci.upiapp"),
+        KnownUpiApp("FamPay", "com.fampay.in"),
+        KnownUpiApp("Amazon Pay", "in.amazon.mShop.android.shopping")
     )
 
     private fun sanitizeUpiText(raw: String, fallback: String): String {
@@ -236,6 +241,55 @@ object UpiPaymentHelper {
                 values.put(MediaStore.Images.Media.IS_PENDING, 0)
                 resolver.update(uri, values, null, null)
             }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Shares the generated UPI QR PNG via FileProvider directly to PhonePe / GPay / Paytm / BHIM.
+     * Because UPI apps scan shared QR images via their native QR-from-Gallery pipeline rather than
+     * third-party `upi://pay` deep-links, this avoids NPCI/PhonePe "declined for security reasons"
+     * errors on personal (P2P) UPI IDs like @fam, @ybl, @okaxis!
+     */
+    fun shareQrImageToUpiApp(
+        context: Context,
+        bitmap: Bitmap,
+        amountInr: Int,
+        upiId: String,
+        targetPackage: String? = null
+    ): Boolean {
+        return try {
+            val qrDir = File(context.cacheDir, "upi_qr").apply { mkdirs() }
+            val qrFile = File(qrDir, "focusgrove_upi_qr.png")
+            FileOutputStream(qrFile).use { out ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+            val contentUri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                qrFile
+            )
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "image/png"
+                putExtra(Intent.EXTRA_STREAM, contentUri)
+                putExtra(
+                    Intent.EXTRA_TEXT,
+                    "Pay ₹$amountInr to $upiId for FocusGrove Prime"
+                )
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                if (targetPackage != null) {
+                    setPackage(targetPackage)
+                }
+            }
+            val launchIntent = if (targetPackage != null) {
+                sendIntent
+            } else {
+                Intent.createChooser(sendIntent, "Send QR to PhonePe / GPay / Paytm (Pay ₹$amountInr)")
+            }
+            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(launchIntent)
             true
         } catch (_: Exception) {
             false

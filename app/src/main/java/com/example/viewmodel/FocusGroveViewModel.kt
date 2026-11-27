@@ -249,6 +249,15 @@ class FocusGroveViewModel(
         }
     }
 
+    fun syncProfileEmailIfMissing(profile: UserProfile) {
+        val email = currentUserEmail?.trim().orEmpty()
+        if (email.isNotBlank() && !profile.email.equals(email, ignoreCase = true)) {
+            viewModelScope.launch {
+                repository.syncUserEmail(currentUserId, email)
+            }
+        }
+    }
+
     fun prepareForSignOut() {
         timerJob?.cancel()
         timerJob = null
@@ -278,6 +287,7 @@ class FocusGroveViewModel(
             val existingProfile = (profileState.value as? UiState.Success)?.data
             val profileRes = repository.saveOnboardingProfile(
                 userId = currentUserId,
+                email = currentUserEmail.orEmpty(),
                 displayName = displayName,
                 studyTrack = studyTrack,
                 dailyDistractionHours = dailyDistractionHours,
