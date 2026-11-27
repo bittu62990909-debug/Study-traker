@@ -32,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Forest
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -40,7 +41,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -278,8 +278,7 @@ fun signOut(
 fun AuthScreen(
     skipAutoSignIn: Boolean = false,
     isCloudMode: Boolean = true,
-    initialEmail: String = "",
-    onAuthSuccess: () -> Unit = {},
+    onAuthSuccess: (enteredName: String) -> Unit = {},
     onLocalSignIn: (displayName: String, email: String) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
@@ -294,13 +293,11 @@ fun AuthScreen(
         }
     }
 
-    var isCheckingAutoSignIn by remember(skipAutoSignIn, isCloudMode) {
-        mutableStateOf(isCloudMode && !skipAutoSignIn)
-    }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    var localEmailInput by remember(initialEmail) { mutableStateOf(initialEmail) }
-    var showManualEmailEntry by remember { mutableStateOf(false) }
+    var nameInput by remember { mutableStateOf("") }
+    val cleanName = nameInput.trim()
+    val isNameEntered = cleanName.length >= 2
 
     val deviceEmailPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -312,30 +309,10 @@ fun AuthScreen(
             .orEmpty()
         if (result.resultCode == Activity.RESULT_OK && chosenEmail.contains("@")) {
             errorMessage = null
-            onLocalSignIn("", chosenEmail)
+            onLocalSignIn(cleanName, chosenEmail)
         } else if (result.resultCode == Activity.RESULT_OK && chosenEmail.isNotBlank()) {
-            errorMessage = "Please select a valid Google email account or enter your email below."
-            showManualEmailEntry = true
+            errorMessage = "Please choose a valid Google email account from your phone."
         }
-    }
-
-    LaunchedEffect(skipAutoSignIn, isCloudMode) {
-        if (!isCloudMode || skipAutoSignIn) {
-            isCheckingAutoSignIn = false
-            return@LaunchedEffect
-        }
-        attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            onAuthSuccess = {
-                isCheckingAutoSignIn = false
-                onAuthSuccess()
-            },
-            onUnauthenticated = {
-                isCheckingAutoSignIn = false
-            },
-            scope = scope
-        )
     }
 
     BotanicalGlassBackdrop {
@@ -435,205 +412,127 @@ fun AuthScreen(
                     tintColor = EmeraldMint.copy(alpha = 0.14f),
                     contentPadding = PaddingValues(20.dp)
                 ) {
-                        Text(
-                            text = if (isCloudMode) "Sync Your Grove Across Devices" else "Sign In with Your Email",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = TextPrimary,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = if (isCloudMode) {
-                                "Sign in with Google to back up your study timetable, goals, focus streaks, and virtual trees."
-                            } else {
-                                "Tap below to choose any Google email from your phone and sign in instantly."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Spacer(Modifier.height(16.dp))
+                    Text(
+                        text = if (isCloudMode) "Sync Your Grove Across Devices" else "Sign In to FocusGrove",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TextPrimary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Enter your full name first, then choose your Google email account from this phone to sign in.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(14.dp))
 
-                        if (isCloudMode) {
-                            Button(
-                                onClick = {
-                                    errorMessage = null
-                                    isLoading = true
-                                    onGoogleSignInClicked(
-                                        context = context,
-                                        credentialManager = credentialManager,
-                                        onAuthSuccess = {
-                                            isLoading = false
-                                            onAuthSuccess()
-                                        },
-                                        onAuthError = { msg ->
-                                            isLoading = false
-                                            errorMessage = msg
-                                        },
-                                        scope = scope,
-                                        onAuthCancelled = {
-                                            isLoading = false
-                                        }
-                                    )
-                                },
-                                enabled = !isLoading && !isCheckingAutoSignIn,
-                                shape = RoundedCornerShape(18.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = EmeraldMint,
-                                    contentColor = TextOnPrimary
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 54.dp)
-                                    .testTag("google_sign_in_button")
-                            ) {
-                                if (isLoading || isCheckingAutoSignIn) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(22.dp),
-                                        color = TextOnPrimary,
-                                        strokeWidth = 2.5.dp
-                                    )
-                                    Spacer(Modifier.width(12.dp))
-                                    Text(
-                                        text = if (isCheckingAutoSignIn) "Checking session..." else "Signing in...",
-                                        style = MaterialTheme.typography.labelLarge
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Email,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Spacer(Modifier.width(10.dp))
-                                    Text(
-                                        text = "Sign in with Google",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
+                    OutlinedTextField(
+                        value = nameInput,
+                        onValueChange = {
+                            nameInput = it.take(60)
+                            if (errorMessage != null) errorMessage = null
+                        },
+                        label = { Text("Your Full Name *") },
+                        placeholder = { Text("Enter your name first") },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Person,
+                                contentDescription = "Your full name",
+                                tint = if (isNameEntered) EmeraldMint else TextSecondary
+                            )
+                        },
+                        singleLine = true,
+                        colors = glassTextFieldColors(),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("sign_in_name_input")
+                    )
+
+                    Spacer(Modifier.height(14.dp))
+
+                    Button(
+                        onClick = {
+                            if (!isNameEntered) {
+                                errorMessage = "Please enter your name first before signing in."
+                                return@Button
                             }
-                        } else {
-                            Button(
-                                onClick = {
-                                    errorMessage = null
-                                    isLoading = true
-                                    try {
-                                        val pickerIntent = AccountManager.newChooseAccountIntent(
-                                            null,
-                                            null,
-                                            arrayOf("com.google"),
-                                            "Choose an email account to sign in to FocusGrove",
-                                            null,
-                                            null,
-                                            null
-                                        )
-                                        deviceEmailPickerLauncher.launch(pickerIntent)
-                                    } catch (e: Exception) {
+                            errorMessage = null
+                            isLoading = true
+                            if (isCloudMode) {
+                                onGoogleSignInClicked(
+                                    context = context,
+                                    credentialManager = credentialManager,
+                                    onAuthSuccess = {
                                         isLoading = false
-                                        showManualEmailEntry = true
-                                        errorMessage = "Could not open phone email picker. Enter your email below."
+                                        onAuthSuccess(cleanName)
+                                    },
+                                    onAuthError = { msg ->
+                                        isLoading = false
+                                        errorMessage = msg
+                                    },
+                                    scope = scope,
+                                    onAuthCancelled = {
+                                        isLoading = false
                                     }
-                                },
-                                enabled = !isLoading,
-                                shape = RoundedCornerShape(18.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = EmeraldMint,
-                                    contentColor = TextOnPrimary
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 54.dp)
-                                    .testTag("google_sign_in_button")
-                            ) {
-                                if (isLoading) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(22.dp),
-                                        color = TextOnPrimary,
-                                        strokeWidth = 2.5.dp
+                                )
+                            } else {
+                                try {
+                                    val pickerIntent = AccountManager.newChooseAccountIntent(
+                                        null,
+                                        null,
+                                        arrayOf("com.google"),
+                                        "Choose an account to continue to FocusGrove",
+                                        null,
+                                        null,
+                                        null
                                     )
-                                    Spacer(Modifier.width(12.dp))
-                                    Text(
-                                        text = "Opening phone emails...",
-                                        style = MaterialTheme.typography.labelLarge
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Email,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Spacer(Modifier.width(10.dp))
-                                    Text(
-                                        text = "Sign in with Email",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold
-                                    )
+                                    deviceEmailPickerLauncher.launch(pickerIntent)
+                                } catch (e: Exception) {
+                                    isLoading = false
+                                    errorMessage = "No Google account picker available on this phone. Please add a Google account in Phone Settings."
                                 }
                             }
-
-                            Spacer(Modifier.height(6.dp))
-
-                            TextButton(
-                                onClick = {
-                                    showManualEmailEntry = !showManualEmailEntry
-                                    errorMessage = null
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = if (showManualEmailEntry) "Hide manual email input" else "Or enter another email manually",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = TealCrystal
-                                )
-                            }
-
-                            if (showManualEmailEntry) {
-                                Spacer(Modifier.height(4.dp))
-                                OutlinedTextField(
-                                    value = localEmailInput,
-                                    onValueChange = {
-                                        localEmailInput = it.take(100)
-                                        errorMessage = null
-                                    },
-                                    label = { Text("Email Address") },
-                                    placeholder = { Text("e.g. student@gmail.com") },
-                                    singleLine = true,
-                                    colors = glassTextFieldColors(),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("local_sign_in_email_input")
-                                )
-                                Spacer(Modifier.height(10.dp))
-                                Button(
-                                    onClick = {
-                                        val cleanEmail = localEmailInput.trim()
-                                        if (cleanEmail.isBlank() || !cleanEmail.contains("@") || !cleanEmail.contains(".")) {
-                                            errorMessage = "Please enter a valid email address to sign in."
-                                        } else {
-                                            errorMessage = null
-                                            onLocalSignIn("", cleanEmail)
-                                        }
-                                    },
-                                    shape = RoundedCornerShape(16.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = TealCrystal,
-                                        contentColor = TextOnPrimary
-                                    ),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 48.dp)
-                                        .testTag("local_sign_in_button")
-                                ) {
-                                    Text(
-                                        text = "Continue with Email",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
+                        },
+                        enabled = !isLoading,
+                        shape = RoundedCornerShape(18.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isNameEntered) EmeraldMint else EmeraldMint.copy(alpha = 0.42f),
+                            contentColor = TextOnPrimary
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 54.dp)
+                            .testTag("google_sign_in_button")
+                    ) {
+                        if (isLoading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(22.dp),
+                                color = TextOnPrimary,
+                                strokeWidth = 2.5.dp
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                text = "Signing in...",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Email,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = "Sign in with Google",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
+                    }
 
                     if (errorMessage != null) {
                         Spacer(Modifier.height(12.dp))

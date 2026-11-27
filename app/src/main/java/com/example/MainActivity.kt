@@ -206,7 +206,6 @@ fun AppContent() {
             AuthScreen(
                 skipAutoSignIn = true,
                 isCloudMode = false,
-                initialEmail = localAuthStore.lastEmail(),
                 onLocalSignIn = { name, email ->
                     localSession = localAuthStore.signIn(name, email)
                     localSessionNonce++
@@ -245,6 +244,7 @@ fun AppContent() {
     var currentUser by remember { mutableStateOf<FirebaseUser?>(firebaseAuth.currentUser) }
     val isSigningOutState = remember { mutableStateOf(false) }
     var justSignedOut by remember { mutableStateOf(false) }
+    var pendingSignInName by remember { mutableStateOf("") }
     var sessionNonce by remember { mutableIntStateOf(0) }
 
     DisposableEffect(firebaseAuth) {
@@ -307,10 +307,12 @@ fun AppContent() {
 
     val user = currentUser
     if (user == null) {
-        // Gate all Firestore listeners and ViewModels behind Google Sign-In
+        // Gate all Firestore listeners and ViewModels behind Name + Google Sign-In
         AuthScreen(
             skipAutoSignIn = justSignedOut,
-            onAuthSuccess = {
+            isCloudMode = true,
+            onAuthSuccess = { enteredName ->
+                pendingSignInName = enteredName
                 justSignedOut = false
                 currentUser = firebaseAuth.currentUser
             }
@@ -364,10 +366,13 @@ fun AppContent() {
                 repository = cloudRepo,
                 currentUserId = uid,
                 sessionKey = "${uid}_$sessionNonce",
-                defaultDisplayName = user.displayName.orEmpty(),
+                defaultDisplayName = pendingSignInName.ifBlank { user.displayName.orEmpty() },
                 userEmail = user.email,
                 userEmailVerified = user.isEmailVerified,
-                onRequestSignOut = { performSafeSignOut() }
+                onRequestSignOut = {
+                    pendingSignInName = ""
+                    performSafeSignOut()
+                }
             )
         }
     }

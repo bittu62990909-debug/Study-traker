@@ -247,9 +247,10 @@ object StudyCatalog {
     )
 
     val studyTracks = listOf(
-        "High School",
+        "School (Class 1 – 8)",
+        "High School (Class 9 – 12)",
         "College / University",
-        "Competitive Exams",
+        "Competitive Exams (JEE / NEET)",
         "Self-Study"
     )
 

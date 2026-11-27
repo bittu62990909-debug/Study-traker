@@ -106,7 +106,7 @@ fun OnboardingScreen(
     val totalSteps = 5
 
     var displayName by remember { mutableStateOf(initialName.ifBlank { "" }) }
-    var studyTrack by remember { mutableStateOf(StudyCatalog.studyTracks[1]) }
+    var studyTrack by remember { mutableStateOf(StudyCatalog.studyTracks.first()) }
     var distractionHours by remember { mutableFloatStateOf(4f) }
     var selectedApps by remember {
         mutableStateOf(
@@ -254,7 +254,7 @@ fun OnboardingScreen(
                                     )
                                     Spacer(Modifier.height(18.dp))
                                     Text(
-                                        text = "What are you studying for?",
+                                        text = "Select your Class / Study Level",
                                         style = MaterialTheme.typography.titleSmall,
                                         color = TextPrimary
                                     )
