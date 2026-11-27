@@ -85,6 +85,7 @@ fun VirtualTreeTerrariumCanvas(
     Canvas(modifier = modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
+        if (w <= 1f || h <= 1f) return@Canvas
         val cx = w * 0.5f
         val cy = h * 0.5f
         val radius = minOf(w, h) * 0.45f

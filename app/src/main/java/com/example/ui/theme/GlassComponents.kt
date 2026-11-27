@@ -67,6 +67,7 @@ fun BotanicalGlassBackdrop(
             .drawBehind {
                 val w = size.width
                 val h = size.height
+                if (w <= 1f || h <= 1f) return@drawBehind
                 // Top-right bioluminescent emerald orb
                 drawCircle(
                     brush = Brush.radialGradient(

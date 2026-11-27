@@ -107,7 +107,9 @@ import com.example.viewmodel.FocusGroveViewModel
 import com.example.viewmodel.FocusPhase
 import com.example.viewmodel.UiState
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.NonCancellable
@@ -115,11 +117,29 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private fun ensureFirebaseInitialized(context: android.content.Context): Boolean {
+    return try {
+        val appContext = context.applicationContext
+        if (FirebaseApp.getApps(appContext).isNotEmpty()) {
+            true
+        } else {
+            FirebaseApp.initializeApp(appContext) != null
+        }
+    } catch (t: Throwable) {
+        Log.e("FocusGroveStartup", "Firebase initialization failed", t)
+        false
+    }
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        ReminderScheduler.ensureChannels(this)
+        try {
+            ReminderScheduler.ensureChannels(this)
+        } catch (t: Throwable) {
+            Log.w("FocusGroveStartup", "Notification channel setup skipped: ${t.message}")
+        }
         setContent {
             FocusGroveTheme {
                 AppContent()
@@ -147,14 +167,49 @@ fun AppContent() {
     val context = LocalContext.current
     val activity = context as? Activity
     val rootScope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context) {
+        try {
+            CredentialManager.create(context)
+        } catch (t: Throwable) {
+            Log.w("FocusGroveStartup", "CredentialManager unavailable: ${t.message}")
+            null
+        }
+    }
 
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    var firebaseCheckNonce by remember { mutableIntStateOf(0) }
+    val isFirebaseReady = remember(firebaseCheckNonce) {
+        ensureFirebaseInitialized(context)
+    }
+
+    if (!isFirebaseReady) {
+        FirebaseConfigMissingScreen(
+            onRetry = { firebaseCheckNonce++ }
+        )
+        return
+    }
+
+    val firebaseAuth: FirebaseAuth? = remember(firebaseCheckNonce) {
+        try {
+            Firebase.auth
+        } catch (t: Throwable) {
+            Log.e("FocusGroveStartup", "FirebaseAuth unavailable", t)
+            null
+        }
+    }
+
+    if (firebaseAuth == null) {
+        FirebaseConfigMissingScreen(
+            onRetry = { firebaseCheckNonce++ }
+        )
+        return
+    }
+
+    var currentUser by remember { mutableStateOf<FirebaseUser?>(firebaseAuth.currentUser) }
     val isSigningOutState = remember { mutableStateOf(false) }
     var justSignedOut by remember { mutableStateOf(false) }
     var sessionNonce by remember { mutableIntStateOf(0) }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(firebaseAuth) {
         val listener = FirebaseAuth.AuthStateListener { auth ->
             if (!isSigningOutState.value) {
                 val signedInUser = auth.currentUser
@@ -164,8 +219,8 @@ fun AppContent() {
                 currentUser = signedInUser
             }
         }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+        firebaseAuth.addAuthStateListener(listener)
+        onDispose { firebaseAuth.removeAuthStateListener(listener) }
     }
 
     fun performSafeSignOut() {
@@ -181,11 +236,11 @@ fun AppContent() {
                 // Allow Compose frame teardown to cancel all snapshot collectors cleanly
                 delay(150L)
                 try {
-                    credentialManager.clearCredentialState(ClearCredentialStateRequest())
+                    credentialManager?.clearCredentialState(ClearCredentialStateRequest())
                 } catch (e: Exception) {
                     Log.w("Auth", "Failed to clear credential state: ${e.message}")
                 } finally {
-                    Firebase.auth.signOut()
+                    firebaseAuth.signOut()
                     justSignedOut = true
                     currentUser = null
                     sessionNonce++
@@ -219,7 +274,7 @@ fun AppContent() {
             skipAutoSignIn = justSignedOut,
             onAuthSuccess = {
                 justSignedOut = false
-                currentUser = Firebase.auth.currentUser
+                currentUser = firebaseAuth.currentUser
             }
         )
     } else {
@@ -239,6 +294,53 @@ fun AppContent() {
 }
 
 @Composable
+private fun FirebaseConfigMissingScreen(
+    onRetry: () -> Unit
+) {
+    BotanicalGlassBackdrop {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                tintColor = AmberGlow.copy(alpha = 0.14f)
+            ) {
+                Text(
+                    text = "FocusGrove Setup Required",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = AmberGlow
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "This APK build is missing its Firebase configuration file (app/google-services.json), so Cloud Sync and Google Sign-In could not start.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextPrimary
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "To fix this, make sure app/google-services.json is committed in your GitHub repository and rebuild the APK, or install the APK exported directly from AI Studio.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                Spacer(Modifier.height(18.dp))
+                GlassPrimaryButton(
+                    text = "Retry Connection",
+                    onClick = onRetry,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("retry_firebase_init_button")
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun FocusGroveAuthenticatedShell(
     currentUserId: String,
     sessionKey: String,
@@ -250,17 +352,58 @@ private fun FocusGroveAuthenticatedShell(
     val context = LocalContext.current
     val activity = context as? Activity
 
+    val firestoreInitResult = remember(sessionKey) {
+        runCatching {
+            val databaseId = context.applicationContext.getString(R.string.firestore_database_id)
+            FirebaseFirestore.getInstance(databaseId)
+        }
+    }
+
+    val firestoreDb = firestoreInitResult.getOrNull()
+    if (firestoreDb == null) {
+        val errMsg = firestoreInitResult.exceptionOrNull()?.localizedMessage
+            ?: "Unable to initialize cloud database."
+        BotanicalGlassBackdrop {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "Cloud Database Unavailable",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = CoralAlert
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = errMsg,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    OutlinedButton(
+                        onClick = onRequestSignOut,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Back to Sign In", color = TextPrimary)
+                    }
+                }
+            }
+        }
+        return
+    }
+
     val viewModel: FocusGroveViewModel = viewModel(
         key = sessionKey,
         factory = viewModelFactory {
             initializer {
-                val app = checkNotNull(this[APPLICATION_KEY]) {
+                checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
-                val databaseId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(databaseId)
                 FocusGroveViewModel(
-                    repository = FocusGroveRepository(db),
+                    repository = FocusGroveRepository(firestoreDb),
                     currentUserId = currentUserId,
                     currentUserEmail = userEmail,
                     currentUserEmailVerified = userEmailVerified

@@ -144,6 +144,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if [ ! -f "app/google-services.json" ]; then
+            echo "::warning::app/google-services.json is missing in this repository. The APK will open safely, but Google Sign-In and Cloud Sync require app/google-services.json."
+          fi
           gradle :app:assembleDebug --stacktrace --no-daemon
 
       - name: Verify debug APK
