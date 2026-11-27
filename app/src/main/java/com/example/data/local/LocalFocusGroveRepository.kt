@@ -23,22 +23,24 @@ import org.json.JSONObject
 import java.util.UUID
 
 /**
- * Durable on-device fallback repository used ONLY when Firebase configuration
- * (app/google-services.json) is not bundled in an APK build. Persists student
- * profile, focus sessions, schedules, goals, blocked apps, and UPI requests
- * locally in SharedPreferences so the app launches and functions cleanly offline.
+ * Durable per-account on-device repository used when Firebase configuration
+ * (app/google-services.json) is not bundled in an APK build. Per-user profile,
+ * schedules, goals, sessions, and blocked apps are isolated by userId while
+ * subscription config, announcements, and payment requests stay shared on device.
  */
 class LocalFocusGroveRepository(
-    context: Context
+    context: Context,
+    private val activeUserId: String = LOCAL_USER_ID
 ) : FocusGroveDataSource {
 
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    private val profileFlow = MutableStateFlow(loadProfile())
-    private val schedulesFlow = MutableStateFlow(loadSchedules())
-    private val goalsFlow = MutableStateFlow(loadGoals())
-    private val sessionsFlow = MutableStateFlow(loadSessions())
-    private val blockedAppsFlow = MutableStateFlow(loadBlockedApps())
+    private val profileFlow = MutableStateFlow(loadProfile(activeUserId))
+    private val schedulesFlow = MutableStateFlow(loadSchedules(activeUserId))
+    private val goalsFlow = MutableStateFlow(loadGoals(activeUserId))
+    private val sessionsFlow = MutableStateFlow(loadSessions(activeUserId))
+    private val blockedAppsFlow = MutableStateFlow(loadBlockedApps(activeUserId))
+    private val allStudentsFlow = MutableStateFlow(loadAllStudents())
     private val announcementsFlow = MutableStateFlow(loadAnnouncements())
     private val subscriptionConfigFlow = MutableStateFlow(loadSubscriptionConfig())
     private val paymentRequestsFlow = MutableStateFlow(loadPaymentRequests())
@@ -102,13 +104,13 @@ class LocalFocusGroveRepository(
             onboardingCompleted = true,
             updatedAt = ts
         )
-        persistProfile(updated)
+        persistProfile(userId, updated)
         return Result.success(Unit)
     }
 
     override suspend fun updateStrictMode(userId: String, enabled: Boolean): Result<Unit> {
-        val current = profileFlow.value ?: return Result.success(Unit)
-        persistProfile(current.copy(strictMode = enabled, updatedAt = nowTs()))
+        val current = loadProfile(userId) ?: return Result.success(Unit)
+        persistProfile(userId, current.copy(strictMode = enabled, updatedAt = nowTs()))
         return Result.success(Unit)
     }
 
@@ -127,6 +129,7 @@ class LocalFocusGroveRepository(
         val newCoins = if (alreadyUnlocked) currentProfile.coins else (currentProfile.coins - species.unlockCost).coerceAtLeast(0)
         val newUnlocked = (currentProfile.unlockedSpecies + species.key).distinct().take(10)
         persistProfile(
+            userId,
             currentProfile.copy(
                 coins = newCoins,
                 selectedTreeSpecies = species.key,
@@ -151,6 +154,7 @@ class LocalFocusGroveRepository(
         val nextTotalMinutes = (profile.totalFocusMinutes + addedFocusMinutes).coerceIn(0, 10_000_000)
         val nextBlocked = (profile.distractionsBlocked + addedDistractionsBlocked).coerceIn(0, 1_000_000)
         persistProfile(
+            userId,
             profile.copy(
                 coins = nextCoins,
                 currentStreak = nextStreak,
@@ -180,12 +184,13 @@ class LocalFocusGroveRepository(
             createdAt = ts,
             updatedAt = ts
         )
-        persistSchedules(schedulesFlow.value + saved)
+        persistSchedules(userId, schedulesFlow.value + saved)
         return Result.success(id)
     }
 
     override suspend fun toggleScheduleCompleted(userId: String, scheduleId: String, completed: Boolean): Result<Unit> {
         persistSchedules(
+            userId,
             schedulesFlow.value.map {
                 if (it.id == scheduleId) it.copy(completed = completed, updatedAt = nowTs()) else it
             }
@@ -200,6 +205,7 @@ class LocalFocusGroveRepository(
         offsetMinutes: Int
     ): Result<Unit> {
         persistSchedules(
+            userId,
             schedulesFlow.value.map {
                 if (it.id == scheduleId) {
                     it.copy(
@@ -214,7 +220,7 @@ class LocalFocusGroveRepository(
     }
 
     override suspend fun deleteScheduleItem(userId: String, scheduleId: String): Result<Unit> {
-        persistSchedules(schedulesFlow.value.filterNot { it.id == scheduleId })
+        persistSchedules(userId, schedulesFlow.value.filterNot { it.id == scheduleId })
         return Result.success(Unit)
     }
 
@@ -238,7 +244,7 @@ class LocalFocusGroveRepository(
             createdAt = ts,
             updatedAt = ts
         )
-        persistGoals(goalsFlow.value + saved)
+        persistGoals(userId, goalsFlow.value + saved)
         return Result.success(id)
     }
 
@@ -252,6 +258,7 @@ class LocalFocusGroveRepository(
         val nextSessions = (goal.completedSessions + addedSessions).coerceIn(0, 10_000)
         val nextStatus = if (nextMinutes >= goal.targetMinutes) "completed" else "active"
         persistGoals(
+            userId,
             goalsFlow.value.map {
                 if (it.id == goal.id) {
                     it.copy(
@@ -267,7 +274,7 @@ class LocalFocusGroveRepository(
     }
 
     override suspend fun deleteGoal(userId: String, goalId: String): Result<Unit> {
-        persistGoals(goalsFlow.value.filterNot { it.id == goalId })
+        persistGoals(userId, goalsFlow.value.filterNot { it.id == goalId })
         return Result.success(Unit)
     }
 
@@ -287,7 +294,7 @@ class LocalFocusGroveRepository(
             createdAt = ts,
             updatedAt = ts
         )
-        persistSessions(listOf(saved) + sessionsFlow.value.take(200))
+        persistSessions(userId, listOf(saved) + sessionsFlow.value.take(200))
         return Result.success(id)
     }
 
@@ -305,7 +312,7 @@ class LocalFocusGroveRepository(
             createdAt = ts,
             updatedAt = ts
         )
-        persistBlockedApps(blockedAppsFlow.value + saved)
+        persistBlockedApps(userId, blockedAppsFlow.value + saved)
         return Result.success(id)
     }
 
@@ -316,6 +323,7 @@ class LocalFocusGroveRepository(
         dailyLimitMinutes: Int
     ): Result<Unit> {
         persistBlockedApps(
+            userId,
             blockedAppsFlow.value.map {
                 if (it.id == ruleId) {
                     it.copy(
@@ -335,6 +343,7 @@ class LocalFocusGroveRepository(
         nextBlockedCount: Int
     ): Result<Unit> {
         persistBlockedApps(
+            userId,
             blockedAppsFlow.value.map {
                 if (it.id == ruleId) {
                     it.copy(
@@ -348,7 +357,7 @@ class LocalFocusGroveRepository(
     }
 
     override suspend fun deleteBlockedAppRule(userId: String, ruleId: String): Result<Unit> {
-        persistBlockedApps(blockedAppsFlow.value.filterNot { it.id == ruleId })
+        persistBlockedApps(userId, blockedAppsFlow.value.filterNot { it.id == ruleId })
         return Result.success(Unit)
     }
 
@@ -357,22 +366,23 @@ class LocalFocusGroveRepository(
 
     override fun observeHasAdminRecord(userId: String): Flow<Boolean> = flowOf(false)
 
-    override fun observeAllStudents(): Flow<List<UserProfile>> =
-        profileFlow.map { listOfNotNull(it) }
+    override fun observeAllStudents(): Flow<List<UserProfile>> = allStudentsFlow.asStateFlow()
 
     override fun observeAllAnnouncements(): Flow<List<Announcement>> = announcementsFlow.asStateFlow()
 
     override fun observeAdminRecords(): Flow<List<AdminRecord>> = flowOf(emptyList())
 
     override suspend fun adminAwardStudentCoins(student: UserProfile, deltaCoins: Int): Result<Unit> {
-        val current = profileFlow.value ?: return Result.success(Unit)
-        persistProfile(current.copy(coins = (current.coins + deltaCoins).coerceIn(0, 1_000_000), updatedAt = nowTs()))
+        val targetUid = student.userId.ifBlank { student.id }
+        val current = loadProfile(targetUid) ?: return Result.success(Unit)
+        persistProfile(targetUid, current.copy(coins = (current.coins + deltaCoins).coerceIn(0, 1_000_000), updatedAt = nowTs()))
         return Result.success(Unit)
     }
 
     override suspend fun adminToggleStudentStrictMode(student: UserProfile): Result<Unit> {
-        val current = profileFlow.value ?: return Result.success(Unit)
-        persistProfile(current.copy(strictMode = !current.strictMode, updatedAt = nowTs()))
+        val targetUid = student.userId.ifBlank { student.id }
+        val current = loadProfile(targetUid) ?: return Result.success(Unit)
+        persistProfile(targetUid, current.copy(strictMode = !current.strictMode, updatedAt = nowTs()))
         return Result.success(Unit)
     }
 
@@ -385,7 +395,7 @@ class LocalFocusGroveRepository(
             message = message.trim().ifBlank { "Stay focused!" }.take(300),
             category = category,
             active = true,
-            authorUid = "local",
+            authorUid = activeUserId,
             createdAt = ts,
             updatedAt = ts
         )
@@ -448,7 +458,7 @@ class LocalFocusGroveRepository(
             utrNumber = cleanUtr,
             upiIdPaidTo = cleanUpi,
             status = "pending",
-            adminNote = "Saved locally — connect Cloud Sync to verify with Admin.",
+            adminNote = "",
             createdAt = ts,
             updatedAt = ts
         )
@@ -466,13 +476,14 @@ class LocalFocusGroveRepository(
         persistPaymentRequests(
             paymentRequestsFlow.value.map {
                 if (it.id == request.id) {
-                    it.copy(status = "approved", adminNote = "UPI payment verified · Pro unlocked", updatedAt = nowTs())
+                    it.copy(status = "approved", adminNote = "UPI payment verified · Prime unlocked", updatedAt = nowTs())
                 } else it
             }
         )
-        profileFlow.value?.let { current ->
+        loadProfile(request.userId)?.let { targetProfile ->
             persistProfile(
-                current.copy(
+                request.userId,
+                targetProfile.copy(
                     subscriptionTier = "pro",
                     subscriptionPlan = request.planKey,
                     subscriptionExpiresAtMs = expiresAtMs,
@@ -504,9 +515,10 @@ class LocalFocusGroveRepository(
         val expiresAtMs = if (safeTier == "pro") {
             System.currentTimeMillis() + durationDays.coerceIn(1, 3650) * 86_400_000L
         } else 0L
-        profileFlow.value?.let { current ->
+        loadProfile(studentUid)?.let { targetProfile ->
             persistProfile(
-                current.copy(
+                studentUid,
+                targetProfile.copy(
                     subscriptionTier = safeTier,
                     subscriptionPlan = if (safeTier == "pro") planKey else "free",
                     subscriptionExpiresAtMs = expiresAtMs,
@@ -519,8 +531,21 @@ class LocalFocusGroveRepository(
 
     // --- JSON SERIALIZATION HELPERS ---
 
-    private fun persistProfile(profile: UserProfile) {
-        profileFlow.value = profile
+    private fun userKey(base: String, userId: String): String = "${base}_$userId"
+
+    private fun registerStudentUid(userId: String) {
+        val existing = prefs.getStringSet(KEY_STUDENT_UIDS, emptySet())?.toMutableSet() ?: mutableSetOf()
+        if (existing.add(userId)) {
+            prefs.edit().putStringSet(KEY_STUDENT_UIDS, existing).apply()
+        }
+    }
+
+    private fun loadAllStudents(): List<UserProfile> {
+        val uids = prefs.getStringSet(KEY_STUDENT_UIDS, emptySet()).orEmpty()
+        return uids.mapNotNull { loadProfile(it) }.sortedByDescending { it.totalFocusMinutes }
+    }
+
+    private fun persistProfile(userId: String, profile: UserProfile) {
         val obj = JSONObject().apply {
             put("id", profile.id)
             put("userId", profile.userId)
@@ -542,11 +567,18 @@ class LocalFocusGroveRepository(
             put("subscriptionPlan", profile.subscriptionPlan)
             put("subscriptionExpiresAtMs", profile.subscriptionExpiresAtMs)
         }
-        prefs.edit().putString(KEY_PROFILE, obj.toString()).apply()
+        prefs.edit().putString(userKey(KEY_PROFILE, userId), obj.toString()).apply()
+        registerStudentUid(userId)
+        if (userId == activeUserId) {
+            profileFlow.value = profile
+        }
+        allStudentsFlow.value = loadAllStudents()
     }
 
-    private fun loadProfile(): UserProfile? {
-        val raw = prefs.getString(KEY_PROFILE, null) ?: return null
+    private fun loadProfile(userId: String): UserProfile? {
+        val raw = prefs.getString(userKey(KEY_PROFILE, userId), null)
+            ?: if (userId == LOCAL_USER_ID) prefs.getString(KEY_PROFILE, null) else null
+            ?: return null
         return runCatching {
             val o = JSONObject(raw)
             val unlockedArr = o.optJSONArray("unlockedSpecies")
@@ -557,8 +589,8 @@ class LocalFocusGroveRepository(
                 }
             }
             UserProfile(
-                id = o.optString("id", LOCAL_USER_ID),
-                userId = o.optString("userId", LOCAL_USER_ID),
+                id = o.optString("id", userId),
+                userId = o.optString("userId", userId),
                 displayName = o.optString("displayName", "Student"),
                 studyTrack = o.optString("studyTrack", "College"),
                 dailyDistractionHours = o.optInt("dailyDistractionHours", 3),
@@ -582,7 +614,7 @@ class LocalFocusGroveRepository(
         }.getOrNull()
     }
 
-    private fun persistSchedules(list: List<StudyScheduleItem>) {
+    private fun persistSchedules(userId: String, list: List<StudyScheduleItem>) {
         schedulesFlow.value = list
         val arr = JSONArray()
         list.forEach { item ->
@@ -602,11 +634,11 @@ class LocalFocusGroveRepository(
                 put("createdSec", item.createdAt?.seconds ?: 0L)
             })
         }
-        prefs.edit().putString(KEY_SCHEDULES, arr.toString()).apply()
+        prefs.edit().putString(userKey(KEY_SCHEDULES, userId), arr.toString()).apply()
     }
 
-    private fun loadSchedules(): List<StudyScheduleItem> {
-        val raw = prefs.getString(KEY_SCHEDULES, null) ?: return emptyList()
+    private fun loadSchedules(userId: String): List<StudyScheduleItem> {
+        val raw = prefs.getString(userKey(KEY_SCHEDULES, userId), null) ?: return emptyList()
         return runCatching {
             val arr = JSONArray(raw)
             List(arr.length()) { i ->
@@ -614,7 +646,7 @@ class LocalFocusGroveRepository(
                 val sec = o.optLong("createdSec", 0L)
                 StudyScheduleItem(
                     id = o.optString("id"),
-                    userId = o.optString("userId", LOCAL_USER_ID),
+                    userId = o.optString("userId", userId),
                     subject = o.optString("subject", "Mathematics"),
                     topic = o.optString("topic"),
                     dayOfWeek = o.optInt("dayOfWeek", 1),
@@ -631,7 +663,7 @@ class LocalFocusGroveRepository(
         }.getOrDefault(emptyList())
     }
 
-    private fun persistGoals(list: List<StudyGoal>) {
+    private fun persistGoals(userId: String, list: List<StudyGoal>) {
         goalsFlow.value = list
         val arr = JSONArray()
         list.forEach { g ->
@@ -650,11 +682,11 @@ class LocalFocusGroveRepository(
                 put("createdSec", g.createdAt?.seconds ?: 0L)
             })
         }
-        prefs.edit().putString(KEY_GOALS, arr.toString()).apply()
+        prefs.edit().putString(userKey(KEY_GOALS, userId), arr.toString()).apply()
     }
 
-    private fun loadGoals(): List<StudyGoal> {
-        val raw = prefs.getString(KEY_GOALS, null) ?: return emptyList()
+    private fun loadGoals(userId: String): List<StudyGoal> {
+        val raw = prefs.getString(userKey(KEY_GOALS, userId), null) ?: return emptyList()
         return runCatching {
             val arr = JSONArray(raw)
             List(arr.length()) { i ->
@@ -662,7 +694,7 @@ class LocalFocusGroveRepository(
                 val sec = o.optLong("createdSec", 0L)
                 StudyGoal(
                     id = o.optString("id"),
-                    userId = o.optString("userId", LOCAL_USER_ID),
+                    userId = o.optString("userId", userId),
                     title = o.optString("title"),
                     subject = o.optString("subject", "Mathematics"),
                     targetMinutes = o.optInt("targetMinutes", 300),
@@ -678,7 +710,7 @@ class LocalFocusGroveRepository(
         }.getOrDefault(emptyList())
     }
 
-    private fun persistSessions(list: List<FocusSession>) {
+    private fun persistSessions(userId: String, list: List<FocusSession>) {
         sessionsFlow.value = list
         val arr = JSONArray()
         list.forEach { s ->
@@ -697,11 +729,11 @@ class LocalFocusGroveRepository(
                 put("createdSec", s.createdAt?.seconds ?: 0L)
             })
         }
-        prefs.edit().putString(KEY_SESSIONS, arr.toString()).apply()
+        prefs.edit().putString(userKey(KEY_SESSIONS, userId), arr.toString()).apply()
     }
 
-    private fun loadSessions(): List<FocusSession> {
-        val raw = prefs.getString(KEY_SESSIONS, null) ?: return emptyList()
+    private fun loadSessions(userId: String): List<FocusSession> {
+        val raw = prefs.getString(userKey(KEY_SESSIONS, userId), null) ?: return emptyList()
         return runCatching {
             val arr = JSONArray(raw)
             List(arr.length()) { i ->
@@ -710,7 +742,7 @@ class LocalFocusGroveRepository(
                 val goalId = o.optString("goalId").ifBlank { null }
                 FocusSession(
                     id = o.optString("id"),
-                    userId = o.optString("userId", LOCAL_USER_ID),
+                    userId = o.optString("userId", userId),
                     subject = o.optString("subject", "Deep Study"),
                     goalId = goalId,
                     treeSpecies = o.optString("treeSpecies", TreeSpecies.EMERALD_PINE.key),
@@ -726,7 +758,7 @@ class LocalFocusGroveRepository(
         }.getOrDefault(emptyList())
     }
 
-    private fun persistBlockedApps(list: List<BlockedAppRule>) {
+    private fun persistBlockedApps(userId: String, list: List<BlockedAppRule>) {
         blockedAppsFlow.value = list
         val arr = JSONArray()
         list.forEach { b ->
@@ -741,18 +773,18 @@ class LocalFocusGroveRepository(
                 put("blockedCount", b.blockedCount)
             })
         }
-        prefs.edit().putString(KEY_BLOCKED_APPS, arr.toString()).apply()
+        prefs.edit().putString(userKey(KEY_BLOCKED_APPS, userId), arr.toString()).apply()
     }
 
-    private fun loadBlockedApps(): List<BlockedAppRule> {
-        val raw = prefs.getString(KEY_BLOCKED_APPS, null) ?: return emptyList()
+    private fun loadBlockedApps(userId: String): List<BlockedAppRule> {
+        val raw = prefs.getString(userKey(KEY_BLOCKED_APPS, userId), null) ?: return emptyList()
         return runCatching {
             val arr = JSONArray(raw)
             List(arr.length()) { i ->
                 val o = arr.getJSONObject(i)
                 BlockedAppRule(
                     id = o.optString("id"),
-                    userId = o.optString("userId", LOCAL_USER_ID),
+                    userId = o.optString("userId", userId),
                     packageName = o.optString("packageName"),
                     appName = o.optString("appName"),
                     category = o.optString("category", "Social"),
@@ -816,7 +848,7 @@ class LocalFocusGroveRepository(
     }
 
     private fun loadSubscriptionConfig(): SubscriptionConfig {
-        val raw = prefs.getString(KEY_SUB_CONFIG, null) ?: return SubscriptionConfig(proGatingEnabled = false)
+        val raw = prefs.getString(KEY_SUB_CONFIG, null) ?: return SubscriptionConfig(proGatingEnabled = true)
         return runCatching {
             val o = JSONObject(raw)
             SubscriptionConfig(
@@ -825,13 +857,13 @@ class LocalFocusGroveRepository(
                 monthlyPriceInr = o.optInt("monthlyPriceInr", 99),
                 quarterlyPriceInr = o.optInt("quarterlyPriceInr", 249),
                 yearlyPriceInr = o.optInt("yearlyPriceInr", 799),
-                proGatingEnabled = o.optBoolean("proGatingEnabled", false),
+                proGatingEnabled = o.optBoolean("proGatingEnabled", true),
                 supportNote = o.optString(
                     "supportNote",
                     "Pay directly via any UPI app (GPay, PhonePe, Paytm) and submit your 12-digit UTR number."
                 )
             )
-        }.getOrDefault(SubscriptionConfig(proGatingEnabled = false))
+        }.getOrDefault(SubscriptionConfig(proGatingEnabled = true))
     }
 
     private fun persistPaymentRequests(list: List<PaymentRequest>) {
@@ -865,7 +897,7 @@ class LocalFocusGroveRepository(
                 val sec = o.optLong("createdSec", 0L)
                 PaymentRequest(
                     id = o.optString("id"),
-                    userId = o.optString("userId", LOCAL_USER_ID),
+                    userId = o.optString("userId", activeUserId),
                     studentName = o.optString("studentName"),
                     studentEmail = o.optString("studentEmail"),
                     planKey = o.optString("planKey", "monthly"),
@@ -884,6 +916,7 @@ class LocalFocusGroveRepository(
     companion object {
         const val LOCAL_USER_ID = "local_device_user"
         private const val PREFS_NAME = "focusgrove_local_store"
+        private const val KEY_STUDENT_UIDS = "registered_student_uids"
         private const val KEY_PROFILE = "profile_json"
         private const val KEY_SCHEDULES = "schedules_json"
         private const val KEY_GOALS = "goals_json"

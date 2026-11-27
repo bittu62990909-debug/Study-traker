@@ -1114,6 +1114,6 @@ class FocusGroveViewModel(
         private const val TAG = "FocusGroveVM"
         private const val STOP_TIMEOUT_MILLIS = 0L
         const val STRICT_LEAVE_GRACE_SECONDS = 10
-        private const val OWNER_ADMIN_EMAIL = "chhayad978@gmail.com"
+        const val OWNER_ADMIN_EMAIL = "chhayad978@gmail.com"
     }
 }

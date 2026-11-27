@@ -240,6 +240,7 @@ fun StatsForestScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Canvas(modifier = Modifier.fillMaxSize()) {
+                            if (size.width <= 1f || size.height <= 1f) return@Canvas
                             val stroke = 9.dp.toPx()
                             drawArc(
                                 color = Color.White.copy(alpha = 0.16f),
@@ -397,6 +398,7 @@ fun StatsForestScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Canvas(modifier = Modifier.fillMaxSize()) {
+                                    if (size.width <= 1f || size.height <= 1f) return@Canvas
                                     val stroke = 16.dp.toPx()
                                     var startAngle = -90f
                                     slices.forEach { (_, mins, color) ->
@@ -576,7 +578,7 @@ fun StatsForestScreen(
             // Student Profile, Focus Plan & Sign-Out Card
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "Student Profile & Cloud Sync",
+                    text = "Student Account & Controls",
                     style = MaterialTheme.typography.titleMedium,
                     color = TextPrimary
                 )
@@ -705,6 +707,7 @@ private fun WeeklyFocusBarChart(
         ) {
             val w = size.width
             val h = size.height
+            if (w <= 1f || h <= 1f) return@Canvas
             val slotW = w / data.size.coerceAtLeast(1)
             val barW = slotW * 0.44f
 

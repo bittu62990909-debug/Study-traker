@@ -80,6 +80,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.FocusGroveDataSource
 import com.example.data.firestore.FocusGroveRepository
+import com.example.data.local.LocalAuthSessionStore
 import com.example.data.local.LocalFocusGroveRepository
 import com.example.system.AppBlockMonitorService
 import com.example.system.DistractionShieldManager
@@ -194,19 +195,50 @@ fun AppContent() {
     }
 
     if (firebaseAuth == null) {
-        // GitHub-built APKs without bundled google-services.json run seamlessly in durable On-Device Mode
-        val localRepository = remember(context) { LocalFocusGroveRepository(context.applicationContext) }
+        // GitHub-built APKs without bundled google-services.json run in full On-Device Mode
+        // with real Sign In, Logout, and multi-account switching.
+        val localAuthStore = remember(context) { LocalAuthSessionStore(context.applicationContext) }
+        var localSession by remember { mutableStateOf(localAuthStore.currentSession()) }
         var localSessionNonce by remember { mutableIntStateOf(0) }
-        key(LocalFocusGroveRepository.LOCAL_USER_ID, localSessionNonce) {
-            FocusGroveAuthenticatedShell(
-                repository = localRepository,
-                currentUserId = LocalFocusGroveRepository.LOCAL_USER_ID,
-                sessionKey = "local_$localSessionNonce",
-                defaultDisplayName = "Student",
-                userEmail = "On-Device Mode (Local Storage)",
-                userEmailVerified = false,
-                onRequestSignOut = { localSessionNonce++ }
+
+        val activeLocal = localSession
+        if (activeLocal == null) {
+            AuthScreen(
+                skipAutoSignIn = true,
+                isCloudMode = false,
+                initialName = localAuthStore.lastName(),
+                initialEmail = localAuthStore.lastEmail(),
+                onLocalSignIn = { name, email ->
+                    localSession = localAuthStore.signIn(name, email)
+                    localSessionNonce++
+                }
             )
+        } else {
+            val localRepository = remember(activeLocal.userId, localSessionNonce) {
+                LocalFocusGroveRepository(
+                    context = context.applicationContext,
+                    activeUserId = activeLocal.userId
+                )
+            }
+            val isLocalOwner = activeLocal.email.equals(FocusGroveViewModel.OWNER_ADMIN_EMAIL, ignoreCase = true)
+            key(activeLocal.userId, localSessionNonce) {
+                FocusGroveAuthenticatedShell(
+                    repository = localRepository,
+                    currentUserId = activeLocal.userId,
+                    sessionKey = "${activeLocal.userId}_$localSessionNonce",
+                    defaultDisplayName = activeLocal.displayName,
+                    userEmail = activeLocal.email,
+                    userEmailVerified = isLocalOwner,
+                    onRequestSignOut = {
+                        runCatching { AppBlockMonitorService.stopStudyBlock(context) }
+                        runCatching { DistractionShieldManager.tryStopAppPinning(activity) }
+                        runCatching { DistractionShieldManager.setFocusDndEnabled(context, false) }
+                        localAuthStore.signOut()
+                        localSession = null
+                        localSessionNonce++
+                    }
+                )
+            }
         }
         return
     }
@@ -234,9 +266,9 @@ fun AppContent() {
         if (isSigningOutState.value) return
         // 1. Immediately unmount FocusGroveAuthenticatedShell so all Firestore listeners detach BEFORE auth token is revoked
         isSigningOutState.value = true
-        AppBlockMonitorService.stopStudyBlock(context)
-        DistractionShieldManager.tryStopAppPinning(activity)
-        DistractionShieldManager.setFocusDndEnabled(context, false)
+        runCatching { AppBlockMonitorService.stopStudyBlock(context) }
+        runCatching { DistractionShieldManager.tryStopAppPinning(activity) }
+        runCatching { DistractionShieldManager.setFocusDndEnabled(context, false) }
 
         rootScope.launch {
             withContext(NonCancellable) {
@@ -247,7 +279,7 @@ fun AppContent() {
                 } catch (e: Exception) {
                     Log.w("Auth", "Failed to clear credential state: ${e.message}")
                 } finally {
-                    firebaseAuth.signOut()
+                    runCatching { firebaseAuth.signOut() }
                     justSignedOut = true
                     currentUser = null
                     sessionNonce++

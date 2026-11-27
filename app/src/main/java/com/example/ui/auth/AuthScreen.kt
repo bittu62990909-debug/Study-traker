@@ -34,6 +34,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -73,6 +74,7 @@ import com.example.ui.theme.TealCrystal
 import com.example.ui.theme.TextOnPrimary
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.glassTextFieldColors
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -270,12 +272,17 @@ fun signOut(
 @Composable
 fun AuthScreen(
     skipAutoSignIn: Boolean = false,
-    onAuthSuccess: () -> Unit
+    isCloudMode: Boolean = true,
+    initialName: String = "",
+    initialEmail: String = "",
+    onAuthSuccess: () -> Unit = {},
+    onLocalSignIn: (displayName: String, email: String) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) {
-        try {
+    val credentialManager = remember(context, isCloudMode) {
+        if (!isCloudMode) null
+        else try {
             CredentialManager.create(context)
         } catch (t: Throwable) {
             Log.w("Auth", "CredentialManager creation failed: ${t.message}")
@@ -283,12 +290,16 @@ fun AuthScreen(
         }
     }
 
-    var isCheckingAutoSignIn by remember(skipAutoSignIn) { mutableStateOf(!skipAutoSignIn) }
+    var isCheckingAutoSignIn by remember(skipAutoSignIn, isCloudMode) {
+        mutableStateOf(isCloudMode && !skipAutoSignIn)
+    }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var localNameInput by remember(initialName) { mutableStateOf(initialName) }
+    var localEmailInput by remember(initialEmail) { mutableStateOf(initialEmail) }
 
-    LaunchedEffect(skipAutoSignIn) {
-        if (skipAutoSignIn) {
+    LaunchedEffect(skipAutoSignIn, isCloudMode) {
+        if (!isCloudMode || skipAutoSignIn) {
             isCheckingAutoSignIn = false
             return@LaunchedEffect
         }
@@ -404,7 +415,7 @@ fun AuthScreen(
                     contentPadding = PaddingValues(20.dp)
                 ) {
                     Text(
-                        text = "Sync Your Grove Across Devices",
+                        text = if (isCloudMode) "Sync Your Grove Across Devices" else "Sign In to FocusGrove",
                         style = MaterialTheme.typography.titleMedium,
                         color = TextPrimary,
                         textAlign = TextAlign.Center,
@@ -412,60 +423,124 @@ fun AuthScreen(
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "Sign in with Google to back up your study timetable, goals, focus streaks, and virtual trees.",
+                        text = if (isCloudMode) {
+                            "Sign in with Google to back up your study timetable, goals, focus streaks, and virtual trees."
+                        } else {
+                            "Sign in with your student name and email to save your study schedule, goals, focus streaks, and virtual trees on this device."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Spacer(Modifier.height(18.dp))
+                    Spacer(Modifier.height(16.dp))
 
-                    Button(
-                        onClick = {
-                            errorMessage = null
-                            isLoading = true
-                            onGoogleSignInClicked(
-                                context = context,
-                                credentialManager = credentialManager,
-                                onAuthSuccess = {
-                                    isLoading = false
-                                    onAuthSuccess()
-                                },
-                                onAuthError = { msg ->
-                                    isLoading = false
-                                    errorMessage = msg
-                                },
-                                scope = scope,
-                                onAuthCancelled = {
-                                    isLoading = false
+                    if (isCloudMode) {
+                        Button(
+                            onClick = {
+                                errorMessage = null
+                                isLoading = true
+                                onGoogleSignInClicked(
+                                    context = context,
+                                    credentialManager = credentialManager,
+                                    onAuthSuccess = {
+                                        isLoading = false
+                                        onAuthSuccess()
+                                    },
+                                    onAuthError = { msg ->
+                                        isLoading = false
+                                        errorMessage = msg
+                                    },
+                                    scope = scope,
+                                    onAuthCancelled = {
+                                        isLoading = false
+                                    }
+                                )
+                            },
+                            enabled = !isLoading && !isCheckingAutoSignIn,
+                            shape = RoundedCornerShape(18.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = EmeraldMint,
+                                contentColor = TextOnPrimary
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 54.dp)
+                                .testTag("google_sign_in_button")
+                        ) {
+                            if (isLoading || isCheckingAutoSignIn) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(22.dp),
+                                    color = TextOnPrimary,
+                                    strokeWidth = 2.5.dp
+                                )
+                                Spacer(Modifier.width(12.dp))
+                                Text(
+                                    text = if (isCheckingAutoSignIn) "Checking session..." else "Signing in...",
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            } else {
+                                Text(
+                                    text = "Sign in with Google",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    } else {
+                        OutlinedTextField(
+                            value = localNameInput,
+                            onValueChange = {
+                                localNameInput = it.take(60)
+                                errorMessage = null
+                            },
+                            label = { Text("Your Name") },
+                            placeholder = { Text("e.g. Rahul Sharma") },
+                            singleLine = true,
+                            colors = glassTextFieldColors(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("local_sign_in_name_input")
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedTextField(
+                            value = localEmailInput,
+                            onValueChange = {
+                                localEmailInput = it.take(100)
+                                errorMessage = null
+                            },
+                            label = { Text("Email Address") },
+                            placeholder = { Text("e.g. student@gmail.com") },
+                            singleLine = true,
+                            colors = glassTextFieldColors(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("local_sign_in_email_input")
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        Button(
+                            onClick = {
+                                val cleanEmail = localEmailInput.trim()
+                                val cleanName = localNameInput.trim()
+                                if (cleanEmail.isBlank() || !cleanEmail.contains("@") || !cleanEmail.contains(".")) {
+                                    errorMessage = "Please enter a valid email address to sign in."
+                                } else {
+                                    errorMessage = null
+                                    onLocalSignIn(cleanName, cleanEmail)
                                 }
-                            )
-                        },
-                        enabled = !isLoading && !isCheckingAutoSignIn,
-                        shape = RoundedCornerShape(18.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = EmeraldMint,
-                            contentColor = TextOnPrimary
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 54.dp)
-                            .testTag("google_sign_in_button")
-                    ) {
-                        if (isLoading || isCheckingAutoSignIn) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(22.dp),
-                                color = TextOnPrimary,
-                                strokeWidth = 2.5.dp
-                            )
-                            Spacer(Modifier.width(12.dp))
+                            },
+                            shape = RoundedCornerShape(18.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = EmeraldMint,
+                                contentColor = TextOnPrimary
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 54.dp)
+                                .testTag("local_sign_in_button")
+                        ) {
                             Text(
-                                text = if (isCheckingAutoSignIn) "Checking session..." else "Signing in...",
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                        } else {
-                            Text(
-                                text = "Sign in with Google",
+                                text = "Sign In to FocusGrove",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
