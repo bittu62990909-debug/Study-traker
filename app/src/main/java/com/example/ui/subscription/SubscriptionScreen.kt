@@ -1,5 +1,7 @@
 package com.example.ui.subscription
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -41,7 +43,6 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Send
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.WorkspacePremium
@@ -245,13 +246,46 @@ fun SubscriptionScreen(
         } else null
     }
 
-    val qrBitmap = remember(qrUri) {
+    val customQrBitmap = remember(config.customQrBase64) {
+        UpiPaymentHelper.decodeBase64ToBitmap(config.customQrBase64)
+    }
+
+    val generatedQrBitmap = remember(qrUri) {
         qrUri?.let { UpiPaymentHelper.generateQrBitmap(it.toString(), sizePx = 560) }
     }
+
+    val displayQrBitmap = customQrBitmap ?: generatedQrBitmap
 
     val installedUpiApps = remember(context) {
         UpiPaymentHelper.popularUpiApps.filter { app ->
             UpiPaymentHelper.isPackageInstalled(context, app.packageName)
+        }
+    }
+
+    val upiPaymentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val outcome = UpiPaymentHelper.parseUpiActivityResult(result.data)
+        when (outcome.status) {
+            "SUCCESS", "SUBMITTED" -> {
+                if (!outcome.utrOrRef.isNullOrBlank()) {
+                    utrInput = outcome.utrOrRef.take(40)
+                    upiIntentHint = "Payment received! Ref ${outcome.utrOrRef} auto-filled below — tap Submit Proof to unlock Prime."
+                    onNotifyUser("Payment ref ${outcome.utrOrRef} captured! Tap Submit Proof below.")
+                } else {
+                    upiIntentHint = "Payment completed! Paste your 12-digit UTR from your UPI app below to unlock Prime."
+                    onNotifyUser("Payment completed! Enter your 12-digit UTR below.")
+                }
+            }
+
+            "FAILURE" -> {
+                upiIntentHint = "If your UPI app declined the direct link, scan or save the PhonePe QR above, or tap a UPI app chip below (UPI ID is already copied)."
+                onNotifyUser("Direct UPI link declined — scan/save the QR above or paste the copied UPI ID!")
+            }
+
+            else -> {
+                upiIntentHint = "After completing ₹${selectedPlan.priceInr} payment, enter your 12-digit UTR number below to unlock Prime."
+            }
         }
     }
 
@@ -800,15 +834,15 @@ fun SubscriptionScreen(
                             }
                             Spacer(Modifier.height(10.dp))
 
-                            if (!hasConfiguredUpi || qrUri == null) {
+                            if (!hasConfiguredUpi && displayQrBitmap == null) {
                                 Text(
-                                    text = "Admin has not added a valid UPI ID yet. Open Admin Panel → UPI & Plans and save your UPI ID (e.g., yourname@okaxis).",
+                                    text = "Admin has not added a UPI ID or PhonePe QR yet. Open Admin Panel → UPI & Plans and save your UPI ID or upload your PhonePe QR.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = AmberGlow
                                 )
                             } else {
-                                // Scannable UPI QR Code (Works 100% on both Personal & Merchant UPI IDs in India!)
-                                if (qrBitmap != null) {
+                                // PhonePe / UPI QR Code
+                                if (displayQrBitmap != null) {
                                     Column(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalAlignment = Alignment.CenterHorizontally
@@ -822,9 +856,10 @@ fun SubscriptionScreen(
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Image(
-                                                bitmap = qrBitmap.asImageBitmap(),
-                                                contentDescription = "Scan UPI QR code to pay ₹${selectedPlan.priceInr} to ${config.upiId}",
-                                                modifier = Modifier.size(188.dp)
+                                                bitmap = displayQrBitmap.asImageBitmap(),
+                                                contentDescription = "Scan UPI QR code to pay ₹${selectedPlan.priceInr}",
+                                                contentScale = ContentScale.Fit,
+                                                modifier = Modifier.size(196.dp)
                                             )
                                         }
                                         Spacer(Modifier.height(8.dp))
@@ -837,45 +872,47 @@ fun SubscriptionScreen(
                                             )
                                             Spacer(Modifier.width(6.dp))
                                             Text(
-                                                text = "Best for Personal UPI: Save QR → Open GPay/PhonePe/Paytm → Scan from Gallery → Pay ₹${selectedPlan.priceInr}",
+                                                text = "Scan QR or Save to Gallery → Pay ₹${selectedPlan.priceInr} in PhonePe / GPay / Paytm",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = TextSecondary,
                                                 textAlign = TextAlign.Center
                                             )
                                         }
-                                        Spacer(Modifier.height(6.dp))
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            Text(
-                                                text = "Pre-fill ₹${selectedPlan.priceInr} in QR (Business UPI)",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = TextSecondary
-                                            )
-                                            Switch(
-                                                checked = lockAmountInQr,
-                                                onCheckedChange = { lockAmountInQr = it },
-                                                colors = SwitchDefaults.colors(
-                                                    checkedThumbColor = ForestObsidian,
-                                                    checkedTrackColor = EmeraldMint
+                                        if (customQrBitmap == null) {
+                                            Spacer(Modifier.height(6.dp))
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Text(
+                                                    text = "Pre-fill ₹${selectedPlan.priceInr} in QR (Business UPI)",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = TextSecondary
                                                 )
-                                            )
+                                                Switch(
+                                                    checked = lockAmountInQr,
+                                                    onCheckedChange = { lockAmountInQr = it },
+                                                    colors = SwitchDefaults.colors(
+                                                        checkedThumbColor = ForestObsidian,
+                                                        checkedTrackColor = EmeraldMint
+                                                    )
+                                                )
+                                            }
                                         }
                                         Spacer(Modifier.height(6.dp))
                                         GlassOutlinedButton(
-                                            text = "Save QR to Gallery (100% Works)",
+                                            text = "Save QR to Gallery",
                                             icon = Icons.Rounded.Download,
                                             accentColor = EmeraldMint,
                                             onClick = {
                                                 val saved = UpiPaymentHelper.saveQrToGallery(
                                                     context = context,
-                                                    bitmap = qrBitmap,
+                                                    bitmap = displayQrBitmap,
                                                     fileName = "FocusGrove_UPI_${selectedPlan.priceInr}_${System.currentTimeMillis() / 1000}"
                                                 )
                                                 if (saved) {
-                                                    onNotifyUser("QR saved to Gallery! Open GPay/PhonePe/Paytm → Scan QR → Upload from Gallery & pay ₹${selectedPlan.priceInr}.")
+                                                    onNotifyUser("QR saved to Gallery! Open PhonePe/GPay/Paytm → Scan QR → Upload from Gallery & pay ₹${selectedPlan.priceInr}.")
                                                 } else {
                                                     onNotifyUser("Could not save QR automatically. Take a screenshot or copy the UPI ID below.")
                                                 }
@@ -889,40 +926,42 @@ fun SubscriptionScreen(
                                 }
 
                                 // Copyable UPI ID Box
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(Color.White.copy(alpha = 0.06f))
-                                        .border(1.dp, TealCrystal.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                                        .padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = config.merchantName,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = TextSecondary
-                                        )
-                                        Text(
-                                            text = config.upiId,
-                                            style = MaterialTheme.typography.titleSmall.copy(fontFamily = JetBrainsMonoFamily),
-                                            color = EmeraldMint
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            UpiPaymentHelper.copyToClipboard(context, "UPI ID", config.upiId)
-                                            onNotifyUser("Copied UPI ID: ${config.upiId}")
-                                        },
-                                        modifier = Modifier.testTag("copy_upi_id_button")
+                                if (hasConfiguredUpi) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(Color.White.copy(alpha = 0.06f))
+                                            .border(1.dp, TealCrystal.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                                            .padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.ContentCopy,
-                                            contentDescription = "Copy UPI ID",
-                                            tint = TealCrystal
-                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = config.merchantName,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = TextSecondary
+                                            )
+                                            Text(
+                                                text = config.upiId,
+                                                style = MaterialTheme.typography.titleSmall.copy(fontFamily = JetBrainsMonoFamily),
+                                                color = EmeraldMint
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                UpiPaymentHelper.copyToClipboard(context, "UPI ID", config.upiId)
+                                                onNotifyUser("Copied UPI ID: ${config.upiId}")
+                                            },
+                                            modifier = Modifier.testTag("copy_upi_id_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.ContentCopy,
+                                                contentDescription = "Copy UPI ID",
+                                                tint = TealCrystal
+                                            )
+                                        }
                                     }
                                 }
 
@@ -937,47 +976,51 @@ fun SubscriptionScreen(
 
                                 Spacer(Modifier.height(12.dp))
 
-                                // Safe QR Share Primary Button (Avoids PhonePe/GPay security declines on Personal UPI IDs!)
-                                GlassPrimaryButton(
-                                    text = "Pay ₹${selectedPlan.priceInr} via QR (PhonePe / GPay / Paytm)",
-                                    icon = Icons.Rounded.Share,
-                                    containerColor = EmeraldMint,
-                                    onClick = {
-                                        UpiPaymentHelper.copyToClipboard(context, "UPI ID", config.upiId)
-                                        if (qrBitmap != null) {
-                                            UpiPaymentHelper.saveQrToGallery(
-                                                context = context,
-                                                bitmap = qrBitmap,
-                                                fileName = "FocusGrove_UPI_${selectedPlan.priceInr}_${System.currentTimeMillis() / 1000}"
-                                            )
-                                            val shared = UpiPaymentHelper.shareQrImageToUpiApp(
-                                                context = context,
-                                                bitmap = qrBitmap,
+                                // Direct Pay with UPI App Button
+                                if (hasConfiguredUpi) {
+                                    GlassPrimaryButton(
+                                        text = "Pay ₹${selectedPlan.priceInr} with UPI App",
+                                        icon = Icons.Rounded.OpenInNew,
+                                        containerColor = EmeraldMint,
+                                        onClick = {
+                                            UpiPaymentHelper.copyToClipboard(context, "UPI ID", config.upiId)
+                                            upiIntentHint = null
+                                            val directUri = UpiPaymentHelper.buildUpiUri(
+                                                upiId = config.upiId,
+                                                merchantName = config.merchantName,
                                                 amountInr = selectedPlan.priceInr,
-                                                upiId = config.upiId
+                                                note = "FocusGrove ${selectedPlan.title}",
+                                                includeAmount = true,
+                                                includeTxnRef = true
                                             )
-                                            if (shared) {
-                                                upiIntentHint = "QR shared & saved to Gallery + UPI ID (${config.upiId}) copied! Choose PhonePe/GPay/Paytm to scan & pay ₹${selectedPlan.priceInr} — zero security decline!"
-                                                onNotifyUser("Pick PhonePe, GPay, or Paytm to scan QR & pay ₹${selectedPlan.priceInr}!")
+                                            val intent = UpiPaymentHelper.buildDirectUpiIntent(
+                                                context = context,
+                                                upiUri = directUri,
+                                                amountInr = selectedPlan.priceInr
+                                            )
+                                            if (intent != null) {
+                                                try {
+                                                    upiPaymentLauncher.launch(intent)
+                                                } catch (_: Exception) {
+                                                    upiIntentHint = "Could not launch UPI app directly. UPI ID copied — scan/save QR or tap your UPI app below."
+                                                    onNotifyUser("UPI ID copied — scan/save QR or open PhonePe/GPay/Paytm below.")
+                                                }
                                             } else {
-                                                upiIntentHint = "UPI ID (${config.upiId}) copied & QR saved to Gallery! Open PhonePe/GPay → Scan QR from Gallery or paste UPI ID to pay ₹${selectedPlan.priceInr}."
-                                                onNotifyUser("UPI ID copied & QR saved! Open your UPI app to pay ₹${selectedPlan.priceInr}.")
+                                                upiIntentHint = "No UPI app detected on this phone. Copy the UPI ID or scan the QR from another phone."
+                                                onNotifyUser("No UPI app detected. Copy UPI ID or scan QR from another phone.")
                                             }
-                                        } else {
-                                            upiIntentHint = "UPI ID (${config.upiId}) copied! Open PhonePe/GPay/Paytm → Pay to UPI ID & pay ₹${selectedPlan.priceInr}."
-                                            onNotifyUser("Copied UPI ID: ${config.upiId}")
-                                        }
-                                    },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("pay_via_upi_app_button")
-                                )
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("pay_via_upi_app_button")
+                                    )
+                                }
 
-                                // Quick Installed UPI App Chips (Auto-copies UPI ID + Auto-saves QR + Opens App directly!)
+                                // Quick Installed UPI App Chips (Auto-copies UPI ID + Saves QR + Opens App directly!)
                                 if (installedUpiApps.isNotEmpty()) {
                                     Spacer(Modifier.height(10.dp))
                                     Text(
-                                        text = "Or Open UPI App Directly (Copies UPI ID + Saves QR — Zero Decline):",
+                                        text = "Or Open UPI App Directly (Copies UPI ID + Saves QR):",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = TextSecondary
                                     )
@@ -998,11 +1041,13 @@ fun SubscriptionScreen(
                                                         CircleShape
                                                     )
                                                     .clickable {
-                                                        UpiPaymentHelper.copyToClipboard(context, "UPI ID", config.upiId)
-                                                        if (qrBitmap != null) {
+                                                        if (hasConfiguredUpi) {
+                                                            UpiPaymentHelper.copyToClipboard(context, "UPI ID", config.upiId)
+                                                        }
+                                                        if (displayQrBitmap != null) {
                                                             UpiPaymentHelper.saveQrToGallery(
                                                                 context = context,
-                                                                bitmap = qrBitmap,
+                                                                bitmap = displayQrBitmap,
                                                                 fileName = "FocusGrove_UPI_${selectedPlan.priceInr}_${System.currentTimeMillis() / 1000}"
                                                             )
                                                         }
@@ -1011,8 +1056,8 @@ fun SubscriptionScreen(
                                                             packageName = app.packageName
                                                         )
                                                         if (opened) {
-                                                            upiIntentHint = "Opened ${app.label}! UPI ID (${config.upiId}) is copied & QR is in Gallery — tap 'To UPI ID' (paste) or 'Scan QR → Gallery' to pay ₹${selectedPlan.priceInr}."
-                                                            onNotifyUser("UPI ID copied & QR saved! Paste ${config.upiId} or upload QR in ${app.label} to pay ₹${selectedPlan.priceInr}.")
+                                                            upiIntentHint = "Opened ${app.label}! UPI ID copied & QR saved in Gallery — pay ₹${selectedPlan.priceInr} and submit UTR below."
+                                                            onNotifyUser("Opened ${app.label}! QR saved & UPI ID copied.")
                                                         } else {
                                                             onNotifyUser("Could not open ${app.label}. UPI ID is copied to clipboard.")
                                                         }
@@ -1076,7 +1121,7 @@ fun SubscriptionScreen(
                                                 selectedPlan.durationDays,
                                                 selectedPlan.priceInr,
                                                 clean,
-                                                config.upiId
+                                                config.upiId.ifBlank { "PhonePe QR" }
                                             )
                                             utrInput = ""
                                             upiIntentHint = null

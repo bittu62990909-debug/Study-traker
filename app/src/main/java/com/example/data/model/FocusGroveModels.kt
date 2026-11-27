@@ -147,6 +147,7 @@ data class SubscriptionConfig(
     val yearlyPriceInr: Int = 799,
     val proGatingEnabled: Boolean = true,
     val supportNote: String = "Pay directly via any UPI app (GPay, PhonePe, Paytm) and submit your 12-digit UTR number for instant Pro activation.",
+    val customQrBase64: String = "",
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 

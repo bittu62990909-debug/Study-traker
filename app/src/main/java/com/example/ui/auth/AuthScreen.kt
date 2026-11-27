@@ -80,6 +80,7 @@ import com.example.ui.theme.TextOnPrimary
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.glassTextFieldColors
+import com.google.android.gms.common.AccountPicker
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -481,19 +482,28 @@ fun AuthScreen(
                                 )
                             } else {
                                 try {
-                                    val pickerIntent = AccountManager.newChooseAccountIntent(
-                                        null,
-                                        null,
-                                        arrayOf("com.google"),
-                                        "Choose an account to continue to FocusGrove",
-                                        null,
-                                        null,
-                                        null
-                                    )
-                                    deviceEmailPickerLauncher.launch(pickerIntent)
-                                } catch (e: Exception) {
-                                    isLoading = false
-                                    errorMessage = "No Google account picker available on this phone. Please add a Google account in Phone Settings."
+                                    val pickerOptions = AccountPicker.AccountChooserOptions.Builder()
+                                        .setAllowableAccountsTypes(listOf("com.google"))
+                                        .setAlwaysShowAccountPicker(true)
+                                        .build()
+                                    val gmsPickerIntent = AccountPicker.newChooseAccountIntent(pickerOptions)
+                                    deviceEmailPickerLauncher.launch(gmsPickerIntent)
+                                } catch (_: Exception) {
+                                    try {
+                                        val fallbackIntent = AccountManager.newChooseAccountIntent(
+                                            null,
+                                            null,
+                                            arrayOf("com.google"),
+                                            "Choose an account to continue to FocusGrove",
+                                            null,
+                                            null,
+                                            null
+                                        )
+                                        deviceEmailPickerLauncher.launch(fallbackIntent)
+                                    } catch (_: Exception) {
+                                        isLoading = false
+                                        errorMessage = "No Google account picker available on this phone. Please add a Google account in Phone Settings."
+                                    }
                                 }
                             }
                         },

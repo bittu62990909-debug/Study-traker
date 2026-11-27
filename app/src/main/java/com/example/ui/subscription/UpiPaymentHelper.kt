@@ -7,16 +7,19 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.Base64
 import androidx.core.content.FileProvider
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
@@ -293,6 +296,52 @@ object UpiPaymentHelper {
             true
         } catch (_: Exception) {
             false
+        }
+    }
+
+    /**
+     * Reads an Admin-selected PhonePe/Business QR photo from Android Photo Picker,
+     * scales it cleanly to max 420px, and returns a compact Base64 JPEG string (< 140 KB).
+     */
+    fun encodeQrImageUriToBase64(context: Context, uri: Uri): String? {
+        return try {
+            val rawBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: return null
+            val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size) ?: return null
+            val maxDim = 420
+            val scale = minOf(maxDim.toFloat() / decoded.width, maxDim.toFloat() / decoded.height, 1f)
+            val resized = if (scale < 1f) {
+                Bitmap.createScaledBitmap(
+                    decoded,
+                    (decoded.width * scale).toInt().coerceAtLeast(1),
+                    (decoded.height * scale).toInt().coerceAtLeast(1),
+                    true
+                )
+            } else decoded
+            var quality = 82
+            var encoded = ""
+            while (quality >= 40) {
+                val baos = ByteArrayOutputStream()
+                resized.compress(Bitmap.CompressFormat.JPEG, quality, baos)
+                encoded = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+                if (encoded.length <= 145_000) break
+                quality -= 12
+            }
+            if (resized !== decoded) resized.recycle()
+            decoded.recycle()
+            encoded.takeIf { it.isNotBlank() && it.length <= 150_000 }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun decodeBase64ToBitmap(base64: String): Bitmap? {
+        if (base64.isBlank()) return null
+        return try {
+            val bytes = Base64.decode(base64, Base64.DEFAULT)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        } catch (_: Exception) {
+            null
         }
     }
 }

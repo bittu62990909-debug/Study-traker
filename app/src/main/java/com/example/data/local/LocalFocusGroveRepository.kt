@@ -859,6 +859,7 @@ class LocalFocusGroveRepository(
             put("yearlyPriceInr", config.yearlyPriceInr)
             put("proGatingEnabled", config.proGatingEnabled)
             put("supportNote", config.supportNote)
+            put("customQrBase64", config.customQrBase64.take(150_000))
         }
         prefs.edit().putString(KEY_SUB_CONFIG, o.toString()).apply()
     }
@@ -877,7 +878,8 @@ class LocalFocusGroveRepository(
                 supportNote = o.optString(
                     "supportNote",
                     "Pay directly via any UPI app (GPay, PhonePe, Paytm) and submit your 12-digit UTR number."
-                )
+                ),
+                customQrBase64 = o.optString("customQrBase64", "")
             )
         }.getOrDefault(SubscriptionConfig(proGatingEnabled = true))
     }

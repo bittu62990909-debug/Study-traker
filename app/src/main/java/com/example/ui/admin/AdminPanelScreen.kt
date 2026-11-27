@@ -1,5 +1,9 @@
 package com.example.ui.admin
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -38,6 +42,7 @@ import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
@@ -59,7 +64,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -71,6 +79,7 @@ import com.example.data.model.PaymentRequest
 import com.example.data.model.SubscriptionConfig
 import com.example.data.model.UserProfile
 import com.example.data.model.formatDurationShort
+import com.example.ui.subscription.UpiPaymentHelper
 import com.example.ui.theme.AmberGlow
 import com.example.ui.theme.BotanicalGlassBackdrop
 import com.example.ui.theme.CoralAlert
@@ -111,6 +120,7 @@ fun AdminPanelScreen(
     var showGrantAdminDialog by remember { mutableStateOf(false) }
 
     // Editable UPI & Pricing form state synced from Firestore
+    val context = LocalContext.current
     var upiIdInput by remember { mutableStateOf(subscriptionConfig.upiId) }
     var merchantNameInput by remember { mutableStateOf(subscriptionConfig.merchantName) }
     var monthlyPriceInput by remember { mutableStateOf(subscriptionConfig.monthlyPriceInr.toString()) }
@@ -118,6 +128,22 @@ fun AdminPanelScreen(
     var yearlyPriceInput by remember { mutableStateOf(subscriptionConfig.yearlyPriceInr.toString()) }
     var supportNoteInput by remember { mutableStateOf(subscriptionConfig.supportNote) }
     var proGatingInput by remember { mutableStateOf(subscriptionConfig.proGatingEnabled) }
+    var customQrBase64Input by remember { mutableStateOf(subscriptionConfig.customQrBase64) }
+
+    val qrPhotoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            val encoded = UpiPaymentHelper.encodeQrImageUriToBase64(context, uri)
+            if (encoded != null) {
+                customQrBase64Input = encoded
+            }
+        }
+    }
+
+    val customQrPreviewBitmap = remember(customQrBase64Input) {
+        UpiPaymentHelper.decodeBase64ToBitmap(customQrBase64Input)
+    }
 
     LaunchedEffect(subscriptionConfig) {
         upiIdInput = subscriptionConfig.upiId
@@ -127,6 +153,7 @@ fun AdminPanelScreen(
         yearlyPriceInput = subscriptionConfig.yearlyPriceInr.toString()
         supportNoteInput = subscriptionConfig.supportNote
         proGatingInput = subscriptionConfig.proGatingEnabled
+        customQrBase64Input = subscriptionConfig.customQrBase64
     }
 
     val pendingCount = remember(paymentRequests) { paymentRequests.count { it.status == "pending" } }
@@ -460,6 +487,66 @@ fun AdminPanelScreen(
                                     )
                                 }
 
+                                Spacer(Modifier.height(14.dp))
+
+                                Text(
+                                    text = "Custom PhonePe / Merchant QR Photo (Optional)",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = TealCrystal
+                                )
+                                Text(
+                                    text = "Upload your PhonePe QR photo from Gallery so students scan your exact QR.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary
+                                )
+                                Spacer(Modifier.height(8.dp))
+
+                                if (customQrPreviewBitmap != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.CenterHorizontally)
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(Color.White)
+                                            .padding(8.dp)
+                                    ) {
+                                        Image(
+                                            bitmap = customQrPreviewBitmap.asImageBitmap(),
+                                            contentDescription = "Uploaded PhonePe QR preview",
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.size(164.dp)
+                                        )
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    GlassOutlinedButton(
+                                        text = if (customQrPreviewBitmap != null) "Change QR Photo" else "Upload PhonePe QR",
+                                        icon = Icons.Rounded.QrCode2,
+                                        accentColor = TealCrystal,
+                                        onClick = {
+                                            qrPhotoPicker.launch(
+                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                            )
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("admin_upload_qr_button")
+                                    )
+                                    if (customQrPreviewBitmap != null) {
+                                        GlassOutlinedButton(
+                                            text = "Remove",
+                                            icon = Icons.Rounded.Close,
+                                            accentColor = CoralAlert,
+                                            onClick = { customQrBase64Input = "" },
+                                            modifier = Modifier.testTag("admin_remove_qr_button")
+                                        )
+                                    }
+                                }
+
                                 Spacer(Modifier.height(16.dp))
 
                                 GlassPrimaryButton(
@@ -475,7 +562,8 @@ fun AdminPanelScreen(
                                                 quarterlyPriceInr = (quarterlyPriceInput.toIntOrNull() ?: 249).coerceIn(1, 100_000),
                                                 yearlyPriceInr = (yearlyPriceInput.toIntOrNull() ?: 799).coerceIn(1, 250_000),
                                                 proGatingEnabled = proGatingInput,
-                                                supportNote = supportNoteInput.trim()
+                                                supportNote = supportNoteInput.trim(),
+                                                customQrBase64 = customQrBase64Input
                                             )
                                         )
                                     },

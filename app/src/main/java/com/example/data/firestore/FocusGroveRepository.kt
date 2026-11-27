@@ -1019,6 +1019,7 @@ class FocusGroveRepository(
                 "yearlyPriceInr" to config.yearlyPriceInr.coerceIn(1, 250_000),
                 "proGatingEnabled" to config.proGatingEnabled,
                 "supportNote" to config.supportNote.trim().take(240),
+                "customQrBase64" to config.customQrBase64.take(150_000),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             db.collection("app_config").document("subscription").set(payload).await()

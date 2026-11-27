@@ -157,6 +157,7 @@ service cloud.firestore {
         data.yearlyPriceInr is int && data.yearlyPriceInr >= 1 && data.yearlyPriceInr <= 250000 &&
         data.proGatingEnabled is bool &&
         data.supportNote is string && data.supportNote.size() >= 0 && data.supportNote.size() <= 240 &&
+        (!('customQrBase64' in data) || (data.customQrBase64 is string && data.customQrBase64.size() <= 150000)) &&
         isValidTimestamp(data.updatedAt);
     }
 
@@ -227,7 +228,7 @@ service cloud.firestore {
         ]) &&
         incoming().keys().hasOnly([
           'upiId', 'merchantName', 'monthlyPriceInr', 'quarterlyPriceInr',
-          'yearlyPriceInr', 'proGatingEnabled', 'supportNote', 'updatedAt'
+          'yearlyPriceInr', 'proGatingEnabled', 'supportNote', 'customQrBase64', 'updatedAt'
         ]) &&
         isValidSubscriptionConfig(incoming());
       allow delete: if false;
