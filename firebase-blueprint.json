@@ -1,0 +1,608 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Student profile, onboarding questionnaire answers, focus rewards, streaks, and shield preferences.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase user UID."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Student display name."
+        },
+        "studyTrack": {
+          "type": "string",
+          "description": "Student academic focus track (e.g., High School, College, Competitive Exams, Self-Study)."
+        },
+        "dailyDistractionHours": {
+          "type": "integer",
+          "description": "Self-reported daily hours lost to distracting apps during onboarding."
+        },
+        "dailyStudyTargetMinutes": {
+          "type": "integer",
+          "description": "Daily focus study target in minutes."
+        },
+        "preferredStudyTime": {
+          "type": "string",
+          "enum": ["morning", "afternoon", "evening", "night"],
+          "description": "Student peak focus window."
+        },
+        "onboardingCompleted": {
+          "type": "boolean",
+          "description": "Whether the Regain-style onboarding questionnaire has been completed."
+        },
+        "coins": {
+          "type": "integer",
+          "description": "Virtual focus coins earned from growing trees."
+        },
+        "currentStreak": {
+          "type": "integer",
+          "description": "Current consecutive focus day streak."
+        },
+        "bestStreak": {
+          "type": "integer",
+          "description": "Best consecutive focus day streak."
+        },
+        "totalFocusMinutes": {
+          "type": "integer",
+          "description": "Lifetime accumulated focus minutes."
+        },
+        "distractionsBlocked": {
+          "type": "integer",
+          "description": "Total distraction interventions logged during focus sessions."
+        },
+        "strictMode": {
+          "type": "boolean",
+          "description": "Whether Deep Focus strict leave-detection and app shield is active by default."
+        },
+        "selectedTreeSpecies": {
+          "type": "string",
+          "enum": ["emerald_pine", "golden_ginkgo", "crystal_sakura", "moonlight_willow", "solar_banyan"],
+          "description": "Currently selected virtual tree species."
+        },
+        "unlockedSpecies": {
+          "type": "array",
+          "description": "List of unlocked virtual tree species keys."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "studyTrack",
+        "dailyDistractionHours",
+        "dailyStudyTargetMinutes",
+        "preferredStudyTime",
+        "onboardingCompleted",
+        "coins",
+        "currentStreak",
+        "bestStreak",
+        "totalFocusMinutes",
+        "distractionsBlocked",
+        "strictMode",
+        "selectedTreeSpecies",
+        "unlockedSpecies",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StudyScheduleItem": {
+      "title": "StudyScheduleItem",
+      "description": "A scheduled weekly study block with optional reminder notification.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase UID."
+        },
+        "subject": {
+          "type": "string",
+          "description": "Study subject name."
+        },
+        "topic": {
+          "type": "string",
+          "description": "Specific chapter or topic."
+        },
+        "dayOfWeek": {
+          "type": "integer",
+          "description": "ISO day of week (1=Monday through 7=Sunday)."
+        },
+        "startMinutesOfDay": {
+          "type": "integer",
+          "description": "Start time in minutes since midnight (0..1439)."
+        },
+        "durationMinutes": {
+          "type": "integer",
+          "description": "Planned study block duration in minutes."
+        },
+        "colorHex": {
+          "type": "string",
+          "description": "Accent hex color for the subject."
+        },
+        "reminderEnabled": {
+          "type": "boolean",
+          "description": "Whether a local study reminder is active."
+        },
+        "reminderOffsetMinutes": {
+          "type": "integer",
+          "description": "Minutes before start to trigger reminder."
+        },
+        "completed": {
+          "type": "boolean",
+          "description": "Whether this study session block is marked completed."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional study checklist or notes."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "subject",
+        "topic",
+        "dayOfWeek",
+        "startMinutesOfDay",
+        "durationMinutes",
+        "colorHex",
+        "reminderEnabled",
+        "reminderOffsetMinutes",
+        "completed",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StudyGoal": {
+      "title": "StudyGoal",
+      "description": "A student study goal with target minutes, session milestones, and deadline.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase UID."
+        },
+        "title": {
+          "type": "string",
+          "description": "Goal title."
+        },
+        "subject": {
+          "type": "string",
+          "description": "Associated subject."
+        },
+        "targetMinutes": {
+          "type": "integer",
+          "description": "Target focus minutes."
+        },
+        "completedMinutes": {
+          "type": "integer",
+          "description": "Accumulated completed focus minutes."
+        },
+        "targetSessions": {
+          "type": "integer",
+          "description": "Target focus sessions count."
+        },
+        "completedSessions": {
+          "type": "integer",
+          "description": "Completed focus sessions count."
+        },
+        "deadlineEpochMs": {
+          "type": "integer",
+          "description": "Target deadline timestamp in epoch milliseconds."
+        },
+        "colorHex": {
+          "type": "string",
+          "description": "Goal accent hex color."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "completed"],
+          "description": "Current goal status."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "subject",
+        "targetMinutes",
+        "completedMinutes",
+        "targetSessions",
+        "completedSessions",
+        "deadlineEpochMs",
+        "colorHex",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FocusSession": {
+      "title": "FocusSession",
+      "description": "A completed or withered virtual tree focus session recorded in the student's grove.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase UID."
+        },
+        "subject": {
+          "type": "string",
+          "description": "Subject studied during this session."
+        },
+        "goalId": {
+          "type": "string",
+          "description": "Optional linked StudyGoal document ID."
+        },
+        "treeSpecies": {
+          "type": "string",
+          "enum": ["emerald_pine", "golden_ginkgo", "crystal_sakura", "moonlight_willow", "solar_banyan"],
+          "description": "Virtual tree species planted."
+        },
+        "plannedMinutes": {
+          "type": "integer",
+          "description": "Planned timer duration in minutes."
+        },
+        "actualMinutes": {
+          "type": "integer",
+          "description": "Actual focused minutes before completion or exit."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["grown", "withered"],
+          "description": "Outcome of the planted virtual tree."
+        },
+        "coinsEarned": {
+          "type": "integer",
+          "description": "Coins rewarded for completing the session."
+        },
+        "strictModeUsed": {
+          "type": "boolean",
+          "description": "Whether distraction shield strict mode was enabled."
+        },
+        "blockedAppsCount": {
+          "type": "integer",
+          "description": "Number of distracting apps guarded during this session."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "subject",
+        "treeSpecies",
+        "plannedMinutes",
+        "actualMinutes",
+        "status",
+        "coinsEarned",
+        "strictModeUsed",
+        "blockedAppsCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BlockedAppRule": {
+      "title": "BlockedAppRule",
+      "description": "Regain-style distraction shield configuration for a distracting application.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase UID."
+        },
+        "packageName": {
+          "type": "string",
+          "description": "Android package name of the distracting app."
+        },
+        "appName": {
+          "type": "string",
+          "description": "Display name of the distracting app."
+        },
+        "category": {
+          "type": "string",
+          "description": "Distraction category (Social, Video, Games, Messaging, Browser)."
+        },
+        "blockDuringFocus": {
+          "type": "boolean",
+          "description": "Whether this app is shielded during focus timer sessions."
+        },
+        "dailyLimitMinutes": {
+          "type": "integer",
+          "description": "Daily mindful screen-time allowance in minutes."
+        },
+        "blockedCount": {
+          "type": "integer",
+          "description": "Number of times distractions were blocked for this app."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "packageName",
+        "appName",
+        "category",
+        "blockDuringFocus",
+        "dailyLimitMinutes",
+        "blockedCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Global study announcement, exam challenge, or notice published by an admin for students.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Short announcement headline."
+        },
+        "message": {
+          "type": "string",
+          "description": "Announcement body text."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["tip", "challenge", "exam", "update"],
+          "description": "Announcement visual category."
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether the announcement is currently visible to students."
+        },
+        "authorUid": {
+          "type": "string",
+          "description": "Admin UID who created this announcement."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "title",
+        "message",
+        "category",
+        "active",
+        "authorUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted admin role grant record keyed by Firebase UID.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "description": "Admin email address."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin"],
+          "description": "Assigned role."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["email", "role", "createdAt"]
+    },
+    "SubscriptionConfig": {
+      "title": "SubscriptionConfig",
+      "description": "Admin-managed direct UPI payment details, INR subscription plan pricing, and Pro gating toggle.",
+      "type": "object",
+      "properties": {
+        "upiId": {
+          "type": "string",
+          "description": "Admin UPI VPA (e.g., name@okaxis) to receive direct student payments."
+        },
+        "merchantName": {
+          "type": "string",
+          "description": "Receiver name shown in UPI apps."
+        },
+        "monthlyPriceInr": {
+          "type": "integer",
+          "description": "30-day Pro plan price in INR."
+        },
+        "quarterlyPriceInr": {
+          "type": "integer",
+          "description": "90-day Pro plan price in INR."
+        },
+        "yearlyPriceInr": {
+          "type": "integer",
+          "description": "365-day Pro plan price in INR."
+        },
+        "proGatingEnabled": {
+          "type": "boolean",
+          "description": "Whether Pro sections require an active subscription."
+        },
+        "supportNote": {
+          "type": "string",
+          "description": "Optional payment instruction or support contact from Admin."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "upiId",
+        "merchantName",
+        "monthlyPriceInr",
+        "quarterlyPriceInr",
+        "yearlyPriceInr",
+        "proGatingEnabled",
+        "supportNote",
+        "updatedAt"
+      ]
+    },
+    "PaymentRequest": {
+      "title": "PaymentRequest",
+      "description": "Student-submitted direct UPI payment proof awaiting Admin verification to unlock Pro.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Student Firebase UID."
+        },
+        "studentName": {
+          "type": "string",
+          "description": "Student display name."
+        },
+        "studentEmail": {
+          "type": "string",
+          "description": "Student email address."
+        },
+        "planKey": {
+          "type": "string",
+          "enum": ["monthly", "quarterly", "yearly"],
+          "description": "Requested Pro plan tier."
+        },
+        "durationDays": {
+          "type": "integer",
+          "description": "Duration in days (30, 90, or 365)."
+        },
+        "amountInr": {
+          "type": "integer",
+          "description": "Paid amount in INR."
+        },
+        "utrNumber": {
+          "type": "string",
+          "description": "UPI UTR / Transaction Reference Number."
+        },
+        "upiIdPaidTo": {
+          "type": "string",
+          "description": "Admin UPI ID paid to."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"],
+          "description": "Admin verification status."
+        },
+        "adminNote": {
+          "type": "string",
+          "description": "Optional approval or rejection note from Admin."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "studentName",
+        "studentEmail",
+        "planKey",
+        "durationDays",
+        "amountInr",
+        "utrNumber",
+        "upiIdPaidTo",
+        "status",
+        "adminNote",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Student profile, onboarding answers, focus coin wallet, streak counters, and Admin-controlled Pro subscription status."
+    },
+    "/users/{userId}/study_schedules/{scheduleId}": {
+      "schema": { "$ref": "#/entities/StudyScheduleItem" },
+      "description": "Student weekly study timetable items with reminders."
+    },
+    "/users/{userId}/study_goals/{goalId}": {
+      "schema": { "$ref": "#/entities/StudyGoal" },
+      "description": "Student study goals and progress tracking."
+    },
+    "/users/{userId}/focus_sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/FocusSession" },
+      "description": "Immutable log of planted virtual trees (grown or withered) and focus sessions."
+    },
+    "/users/{userId}/blocked_apps/{ruleId}": {
+      "schema": { "$ref": "#/entities/BlockedAppRule" },
+      "description": "Distracting app shield rules and daily usage limits."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Admin-published global study announcements and challenges."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted administrator access records."
+    },
+    "/app_config/subscription": {
+      "schema": { "$ref": "#/entities/SubscriptionConfig" },
+      "description": "Admin-managed direct UPI ID, merchant name, INR plan prices, and subscription lock toggle."
+    },
+    "/payment_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/PaymentRequest" },
+      "description": "Student UPI payment submissions verified and approved by Admin."
+    }
+  }
+}

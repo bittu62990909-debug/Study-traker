@@ -1,0 +1,473 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny all access by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HARDENED PRIMITIVES ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Hardened admin check: trusted /admins/{uid} lookup OR bootstrapped verified admin email
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (
+          request.auth.token.email == 'chhayad978@gmail.com' &&
+          request.auth.token.email_verified == true
+        )
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidTreeSpecies(species) {
+      return species in ['emerald_pine', 'golden_ginkgo', 'crystal_sakura', 'moonlight_willow', 'solar_banyan'];
+    }
+
+    // --- ENTITY VALIDATION BLUEPRINTS ---
+
+    function isValidUserProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+        data.studyTrack is string && data.studyTrack.size() >= 1 && data.studyTrack.size() <= 40 &&
+        data.dailyDistractionHours is int && data.dailyDistractionHours >= 1 && data.dailyDistractionHours <= 16 &&
+        data.dailyStudyTargetMinutes is int && data.dailyStudyTargetMinutes >= 15 && data.dailyStudyTargetMinutes <= 720 &&
+        data.preferredStudyTime in ['morning', 'afternoon', 'evening', 'night'] &&
+        data.onboardingCompleted is bool &&
+        data.coins is int && data.coins >= 0 && data.coins <= 1000000 &&
+        data.currentStreak is int && data.currentStreak >= 0 && data.currentStreak <= 10000 &&
+        data.bestStreak is int && data.bestStreak >= 0 && data.bestStreak <= 10000 &&
+        data.totalFocusMinutes is int && data.totalFocusMinutes >= 0 && data.totalFocusMinutes <= 10000000 &&
+        data.distractionsBlocked is int && data.distractionsBlocked >= 0 && data.distractionsBlocked <= 1000000 &&
+        data.strictMode is bool &&
+        isValidTreeSpecies(data.selectedTreeSpecies) &&
+        data.unlockedSpecies is list && data.unlockedSpecies.size() >= 1 && data.unlockedSpecies.size() <= 10 &&
+        data.unlockedSpecies[0] is string &&
+        (!('subscriptionTier' in data) || data.subscriptionTier in ['free', 'pro']) &&
+        (!('subscriptionPlan' in data) || (data.subscriptionPlan is string && data.subscriptionPlan.size() <= 30)) &&
+        (!('subscriptionExpiresAtMs' in data) || (data.subscriptionExpiresAtMs is int && data.subscriptionExpiresAtMs >= 0 && data.subscriptionExpiresAtMs <= 4102444800000)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidStudyScheduleItem(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 50 &&
+        data.topic is string && data.topic.size() >= 0 && data.topic.size() <= 120 &&
+        data.dayOfWeek is int && data.dayOfWeek >= 1 && data.dayOfWeek <= 7 &&
+        data.startMinutesOfDay is int && data.startMinutesOfDay >= 0 && data.startMinutesOfDay <= 1439 &&
+        data.durationMinutes is int && data.durationMinutes >= 5 && data.durationMinutes <= 480 &&
+        data.colorHex is string && data.colorHex.size() >= 4 && data.colorHex.size() <= 9 &&
+        data.reminderEnabled is bool &&
+        data.reminderOffsetMinutes is int && data.reminderOffsetMinutes >= 0 && data.reminderOffsetMinutes <= 60 &&
+        data.completed is bool &&
+        data.notes is string && data.notes.size() >= 0 && data.notes.size() <= 300 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidStudyGoal(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+        data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 50 &&
+        data.targetMinutes is int && data.targetMinutes >= 15 && data.targetMinutes <= 60000 &&
+        data.completedMinutes is int && data.completedMinutes >= 0 && data.completedMinutes <= 600000 &&
+        data.targetSessions is int && data.targetSessions >= 1 && data.targetSessions <= 1000 &&
+        data.completedSessions is int && data.completedSessions >= 0 && data.completedSessions <= 10000 &&
+        data.deadlineEpochMs is int && data.deadlineEpochMs >= 0 && data.deadlineEpochMs <= 4102444800000 &&
+        data.colorHex is string && data.colorHex.size() >= 4 && data.colorHex.size() <= 9 &&
+        data.status in ['active', 'completed'] &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFocusSession(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 50 &&
+        (!('goalId' in data) || (data.goalId is string && data.goalId.size() >= 1 && data.goalId.size() <= 128)) &&
+        isValidTreeSpecies(data.treeSpecies) &&
+        data.plannedMinutes is int && data.plannedMinutes >= 1 && data.plannedMinutes <= 240 &&
+        data.actualMinutes is int && data.actualMinutes >= 0 && data.actualMinutes <= 240 &&
+        data.status in ['grown', 'withered'] &&
+        data.coinsEarned is int && data.coinsEarned >= 0 && data.coinsEarned <= 500 &&
+        data.strictModeUsed is bool &&
+        data.blockedAppsCount is int && data.blockedAppsCount >= 0 && data.blockedAppsCount <= 100 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBlockedAppRule(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.packageName is string && data.packageName.size() >= 1 && data.packageName.size() <= 150 &&
+        data.appName is string && data.appName.size() >= 1 && data.appName.size() <= 60 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+        data.blockDuringFocus is bool &&
+        data.dailyLimitMinutes is int && data.dailyLimitMinutes >= 5 && data.dailyLimitMinutes <= 360 &&
+        data.blockedCount is int && data.blockedCount >= 0 && data.blockedCount <= 1000000 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAnnouncement(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 300 &&
+        data.category in ['tip', 'challenge', 'exam', 'update'] &&
+        data.active is bool &&
+        data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAdminRecord(data) {
+      return data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+        data.role == 'admin' &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidSubscriptionConfig(data) {
+      return data.upiId is string && data.upiId.size() >= 0 && data.upiId.size() <= 100 &&
+        data.merchantName is string && data.merchantName.size() >= 1 && data.merchantName.size() <= 80 &&
+        data.monthlyPriceInr is int && data.monthlyPriceInr >= 1 && data.monthlyPriceInr <= 50000 &&
+        data.quarterlyPriceInr is int && data.quarterlyPriceInr >= 1 && data.quarterlyPriceInr <= 100000 &&
+        data.yearlyPriceInr is int && data.yearlyPriceInr >= 1 && data.yearlyPriceInr <= 250000 &&
+        data.proGatingEnabled is bool &&
+        data.supportNote is string && data.supportNote.size() >= 0 && data.supportNote.size() <= 240 &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPaymentRequest(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 80 &&
+        data.studentEmail is string && data.studentEmail.size() >= 0 && data.studentEmail.size() <= 120 &&
+        data.planKey in ['monthly', 'quarterly', 'yearly'] &&
+        data.durationDays in [30, 90, 365] &&
+        data.amountInr is int && data.amountInr >= 1 && data.amountInr <= 250000 &&
+        data.utrNumber is string && data.utrNumber.size() >= 6 && data.utrNumber.size() <= 40 &&
+        data.upiIdPaidTo is string && data.upiIdPaidTo.size() >= 3 && data.upiIdPaidTo.size() <= 100 &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        data.adminNote is string && data.adminNote.size() >= 0 && data.adminNote.size() <= 200 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    // --- TRUSTED ADMINS COLLECTION ---
+
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(adminUid) &&
+        incoming().keys().hasAll(['email', 'role', 'createdAt']) &&
+        incoming().keys().hasOnly(['email', 'role', 'createdAt']) &&
+        isValidAdminRecord(incoming());
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(adminUid);
+    }
+
+    // --- ADMIN BROADCAST ANNOUNCEMENTS COLLECTION ---
+
+    match /announcements/{announcementId} {
+      allow get: if isSignedIn() && isValidId(announcementId) && (isAdmin() || existing().active == true);
+      allow list: if isSignedIn() && (isAdmin() || resource.data.active == true);
+
+      allow create: if isAdmin() &&
+        isValidId(announcementId) &&
+        incoming().authorUid == request.auth.uid &&
+        incoming().keys().hasAll(['title', 'message', 'category', 'active', 'authorUid', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['title', 'message', 'category', 'active', 'authorUid', 'createdAt', 'updatedAt']) &&
+        isValidAnnouncement(incoming());
+
+      allow update: if isAdmin() &&
+        isValidId(announcementId) &&
+        isValidAnnouncement(incoming()) &&
+        incoming().authorUid == existing().authorUid &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['active', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'message', 'category', 'active', 'updatedAt'])
+        );
+
+      allow delete: if isAdmin() && isValidId(announcementId);
+    }
+
+    // --- ADMIN-CONTROLLED UPI & SUBSCRIPTION CONFIG ---
+
+    match /app_config/subscription {
+      allow get: if isSignedIn();
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() &&
+        incoming().keys().hasAll([
+          'upiId', 'merchantName', 'monthlyPriceInr', 'quarterlyPriceInr',
+          'yearlyPriceInr', 'proGatingEnabled', 'supportNote', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'upiId', 'merchantName', 'monthlyPriceInr', 'quarterlyPriceInr',
+          'yearlyPriceInr', 'proGatingEnabled', 'supportNote', 'updatedAt'
+        ]) &&
+        isValidSubscriptionConfig(incoming());
+      allow delete: if false;
+    }
+
+    // --- STUDENT DIRECT UPI PAYMENT REQUESTS ---
+
+    match /payment_requests/{requestId} {
+      allow get: if isValidId(requestId) && (isAdmin() || isOwner(existing().userId));
+      allow list: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+        isValidId(requestId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().adminNote == '' &&
+        incoming().keys().hasAll([
+          'userId', 'studentName', 'studentEmail', 'planKey', 'durationDays',
+          'amountInr', 'utrNumber', 'upiIdPaidTo', 'status', 'adminNote',
+          'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'studentName', 'studentEmail', 'planKey', 'durationDays',
+          'amountInr', 'utrNumber', 'upiIdPaidTo', 'status', 'adminNote',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidPaymentRequest(incoming());
+
+      // Only Admin can approve or reject a UPI payment request
+      allow update: if isAdmin() &&
+        isValidId(requestId) &&
+        isValidPaymentRequest(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().utrNumber == existing().utrNumber &&
+        incoming().amountInr == existing().amountInr &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+
+    // --- USER PROFILE & SCOPED SUBCOLLECTIONS ---
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        incoming().keys().hasAll([
+          'userId', 'displayName', 'studyTrack', 'dailyDistractionHours',
+          'dailyStudyTargetMinutes', 'preferredStudyTime', 'onboardingCompleted',
+          'coins', 'currentStreak', 'bestStreak', 'totalFocusMinutes',
+          'distractionsBlocked', 'strictMode', 'selectedTreeSpecies',
+          'unlockedSpecies', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'displayName', 'studyTrack', 'dailyDistractionHours',
+          'dailyStudyTargetMinutes', 'preferredStudyTime', 'onboardingCompleted',
+          'coins', 'currentStreak', 'bestStreak', 'totalFocusMinutes',
+          'distractionsBlocked', 'strictMode', 'selectedTreeSpecies',
+          'unlockedSpecies', 'subscriptionTier', 'subscriptionPlan',
+          'subscriptionExpiresAtMs', 'createdAt', 'updatedAt'
+        ]) &&
+        // Students can never self-create as Pro
+        (!('subscriptionTier' in incoming()) || incoming().subscriptionTier == 'free') &&
+        (!('subscriptionExpiresAtMs' in incoming()) || incoming().subscriptionExpiresAtMs == 0) &&
+        isValidUserProfile(incoming(), userId);
+
+      allow update: if isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          (
+            isOwner(userId) && (
+              // Action 1: Update onboarding / profile preferences (cannot touch subscription fields)
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'displayName', 'studyTrack', 'dailyDistractionHours',
+                'dailyStudyTargetMinutes', 'preferredStudyTime', 'onboardingCompleted',
+                'strictMode', 'updatedAt'
+              ]) ||
+              // Action 2: Update focus rewards, streaks, counters, and unlocked/selected tree species
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'coins', 'currentStreak', 'bestStreak', 'totalFocusMinutes',
+                'distractionsBlocked', 'selectedTreeSpecies', 'unlockedSpecies', 'updatedAt'
+              ])
+            )
+          ) ||
+          (
+            // Admin Action: Award coins, update coaching controls, or directly grant/revoke Pro subscription
+            isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+              'coins', 'dailyStudyTargetMinutes', 'strictMode',
+              'subscriptionTier', 'subscriptionPlan', 'subscriptionExpiresAtMs', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+
+      // --- STUDY SCHEDULES SUBCOLLECTION ---
+      match /study_schedules/{scheduleId} {
+        allow get: if isValidId(scheduleId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+
+        allow create: if isOwner(userId) &&
+          isValidId(scheduleId) &&
+          incoming().keys().hasAll([
+            'userId', 'subject', 'topic', 'dayOfWeek', 'startMinutesOfDay',
+            'durationMinutes', 'colorHex', 'reminderEnabled',
+            'reminderOffsetMinutes', 'completed', 'notes', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'subject', 'topic', 'dayOfWeek', 'startMinutesOfDay',
+            'durationMinutes', 'colorHex', 'reminderEnabled',
+            'reminderOffsetMinutes', 'completed', 'notes', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidStudyScheduleItem(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(scheduleId) &&
+          isValidStudyScheduleItem(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          (
+            // Action 1: Toggle completion or reminder
+            incoming().diff(existing()).affectedKeys().hasOnly(['completed', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['reminderEnabled', 'reminderOffsetMinutes', 'updatedAt']) ||
+            // Action 2: Edit schedule details
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'subject', 'topic', 'dayOfWeek', 'startMinutesOfDay',
+              'durationMinutes', 'colorHex', 'reminderEnabled',
+              'reminderOffsetMinutes', 'completed', 'notes', 'updatedAt'
+            ])
+          );
+
+        allow delete: if isValidId(scheduleId) && (isOwner(userId) || isAdmin());
+      }
+
+      // --- STUDY GOALS SUBCOLLECTION ---
+      match /study_goals/{goalId} {
+        allow get: if isValidId(goalId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+
+        allow create: if isOwner(userId) &&
+          isValidId(goalId) &&
+          incoming().keys().hasAll([
+            'userId', 'title', 'subject', 'targetMinutes', 'completedMinutes',
+            'targetSessions', 'completedSessions', 'deadlineEpochMs',
+            'colorHex', 'status', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'title', 'subject', 'targetMinutes', 'completedMinutes',
+            'targetSessions', 'completedSessions', 'deadlineEpochMs',
+            'colorHex', 'status', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidStudyGoal(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(goalId) &&
+          isValidStudyGoal(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          (
+            // Action 1: Log focus progress onto goal
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'completedMinutes', 'completedSessions', 'status', 'updatedAt'
+            ]) ||
+            // Action 2: Edit goal definition
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'subject', 'targetMinutes', 'targetSessions',
+              'deadlineEpochMs', 'colorHex', 'status', 'updatedAt'
+            ])
+          );
+
+        allow delete: if isValidId(goalId) && (isOwner(userId) || isAdmin());
+      }
+
+      // --- FOCUS SESSIONS (VIRTUAL FOREST) SUBCOLLECTION ---
+      match /focus_sessions/{sessionId} {
+        allow get: if isValidId(sessionId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+
+        allow create: if isOwner(userId) &&
+          isValidId(sessionId) &&
+          incoming().keys().hasAll([
+            'userId', 'subject', 'treeSpecies', 'plannedMinutes',
+            'actualMinutes', 'status', 'coinsEarned', 'strictModeUsed',
+            'blockedAppsCount', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'subject', 'goalId', 'treeSpecies', 'plannedMinutes',
+            'actualMinutes', 'status', 'coinsEarned', 'strictModeUsed',
+            'blockedAppsCount', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidFocusSession(incoming(), userId);
+
+        // Terminal state lock: planted focus sessions (grown or withered) cannot be altered
+        allow update: if false;
+
+        allow delete: if isValidId(sessionId) && (isOwner(userId) || isAdmin());
+      }
+
+      // --- BLOCKED APP SHIELD RULES SUBCOLLECTION ---
+      match /blocked_apps/{ruleId} {
+        allow get: if isValidId(ruleId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+
+        allow create: if isOwner(userId) &&
+          isValidId(ruleId) &&
+          incoming().keys().hasAll([
+            'userId', 'packageName', 'appName', 'category',
+            'blockDuringFocus', 'dailyLimitMinutes', 'blockedCount',
+            'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'packageName', 'appName', 'category',
+            'blockDuringFocus', 'dailyLimitMinutes', 'blockedCount',
+            'createdAt', 'updatedAt'
+          ]) &&
+          isValidBlockedAppRule(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(ruleId) &&
+          isValidBlockedAppRule(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().packageName == existing().packageName &&
+          incoming().createdAt == existing().createdAt &&
+          (
+            // Action 1: Toggle shield or adjust daily limit
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'blockDuringFocus', 'dailyLimitMinutes', 'updatedAt'
+            ]) ||
+            // Action 2: Increment blocked distraction count
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'blockedCount', 'updatedAt'
+            ])
+          );
+
+        allow delete: if isValidId(ruleId) && (isOwner(userId) || isAdmin());
+      }
+    }
+  }
+}
