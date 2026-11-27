@@ -78,7 +78,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.data.FocusGroveDataSource
 import com.example.data.firestore.FocusGroveRepository
+import com.example.data.local.LocalFocusGroveRepository
 import com.example.system.AppBlockMonitorService
 import com.example.system.DistractionShieldManager
 import com.example.system.ReminderScheduler
@@ -181,15 +183,9 @@ fun AppContent() {
         ensureFirebaseInitialized(context)
     }
 
-    if (!isFirebaseReady) {
-        FirebaseConfigMissingScreen(
-            onRetry = { firebaseCheckNonce++ }
-        )
-        return
-    }
-
-    val firebaseAuth: FirebaseAuth? = remember(firebaseCheckNonce) {
-        try {
+    val firebaseAuth: FirebaseAuth? = remember(firebaseCheckNonce, isFirebaseReady) {
+        if (!isFirebaseReady) null
+        else try {
             Firebase.auth
         } catch (t: Throwable) {
             Log.e("FocusGroveStartup", "FirebaseAuth unavailable", t)
@@ -198,9 +194,20 @@ fun AppContent() {
     }
 
     if (firebaseAuth == null) {
-        FirebaseConfigMissingScreen(
-            onRetry = { firebaseCheckNonce++ }
-        )
+        // GitHub-built APKs without bundled google-services.json run seamlessly in durable On-Device Mode
+        val localRepository = remember(context) { LocalFocusGroveRepository(context.applicationContext) }
+        var localSessionNonce by remember { mutableIntStateOf(0) }
+        key(LocalFocusGroveRepository.LOCAL_USER_ID, localSessionNonce) {
+            FocusGroveAuthenticatedShell(
+                repository = localRepository,
+                currentUserId = LocalFocusGroveRepository.LOCAL_USER_ID,
+                sessionKey = "local_$localSessionNonce",
+                defaultDisplayName = "Student",
+                userEmail = "On-Device Mode (Local Storage)",
+                userEmailVerified = false,
+                onRequestSignOut = { localSessionNonce++ }
+            )
+        }
         return
     }
 
@@ -279,9 +286,51 @@ fun AppContent() {
         )
     } else {
         val uid = user.uid
+        val firestoreInitResult = remember(uid, sessionNonce) {
+            runCatching {
+                val databaseId = context.applicationContext.getString(R.string.firestore_database_id)
+                FocusGroveRepository(FirebaseFirestore.getInstance(databaseId))
+            }
+        }
+        val cloudRepo = firestoreInitResult.getOrNull()
+        if (cloudRepo == null) {
+            val errMsg = firestoreInitResult.exceptionOrNull()?.localizedMessage
+                ?: "Unable to initialize cloud database."
+            BotanicalGlassBackdrop {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "Cloud Database Unavailable",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = CoralAlert
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = errMsg,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        OutlinedButton(
+                            onClick = { performSafeSignOut() },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Back to Sign In", color = TextPrimary)
+                        }
+                    }
+                }
+            }
+            return
+        }
         // Key composition and ViewModel by uid + sessionNonce for clean re-login & listener teardown
         key(uid, sessionNonce) {
             FocusGroveAuthenticatedShell(
+                repository = cloudRepo,
                 currentUserId = uid,
                 sessionKey = "${uid}_$sessionNonce",
                 defaultDisplayName = user.displayName.orEmpty(),
@@ -294,54 +343,8 @@ fun AppContent() {
 }
 
 @Composable
-private fun FirebaseConfigMissingScreen(
-    onRetry: () -> Unit
-) {
-    BotanicalGlassBackdrop {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(24.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            GlassCard(
-                modifier = Modifier.fillMaxWidth(),
-                tintColor = AmberGlow.copy(alpha = 0.14f)
-            ) {
-                Text(
-                    text = "FocusGrove Setup Required",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = AmberGlow
-                )
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = "This APK build is missing its Firebase configuration file (app/google-services.json), so Cloud Sync and Google Sign-In could not start.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TextPrimary
-                )
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = "To fix this, make sure app/google-services.json is committed in your GitHub repository and rebuild the APK, or install the APK exported directly from AI Studio.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
-                )
-                Spacer(Modifier.height(18.dp))
-                GlassPrimaryButton(
-                    text = "Retry Connection",
-                    onClick = onRetry,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("retry_firebase_init_button")
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun FocusGroveAuthenticatedShell(
+    repository: FocusGroveDataSource,
     currentUserId: String,
     sessionKey: String,
     defaultDisplayName: String,
@@ -352,49 +355,6 @@ private fun FocusGroveAuthenticatedShell(
     val context = LocalContext.current
     val activity = context as? Activity
 
-    val firestoreInitResult = remember(sessionKey) {
-        runCatching {
-            val databaseId = context.applicationContext.getString(R.string.firestore_database_id)
-            FirebaseFirestore.getInstance(databaseId)
-        }
-    }
-
-    val firestoreDb = firestoreInitResult.getOrNull()
-    if (firestoreDb == null) {
-        val errMsg = firestoreInitResult.exceptionOrNull()?.localizedMessage
-            ?: "Unable to initialize cloud database."
-        BotanicalGlassBackdrop {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                GlassCard(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = "Cloud Database Unavailable",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = CoralAlert
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = errMsg,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    OutlinedButton(
-                        onClick = onRequestSignOut,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Back to Sign In", color = TextPrimary)
-                    }
-                }
-            }
-        }
-        return
-    }
-
     val viewModel: FocusGroveViewModel = viewModel(
         key = sessionKey,
         factory = viewModelFactory {
@@ -403,7 +363,7 @@ private fun FocusGroveAuthenticatedShell(
                     "APPLICATION_KEY missing from CreationExtras"
                 }
                 FocusGroveViewModel(
-                    repository = FocusGroveRepository(firestoreDb),
+                    repository = repository,
                     currentUserId = currentUserId,
                     currentUserEmail = userEmail,
                     currentUserEmailVerified = userEmailVerified

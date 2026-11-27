@@ -3,7 +3,7 @@ package com.example.viewmodel
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.data.firestore.FocusGroveRepository
+import com.example.data.FocusGroveDataSource
 import com.example.data.model.AdminRecord
 import com.example.data.model.Announcement
 import com.example.data.model.BlockedAppRule
@@ -92,7 +92,7 @@ data class FocusTimerUiState(
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class FocusGroveViewModel(
-    private val repository: FocusGroveRepository,
+    private val repository: FocusGroveDataSource,
     private val currentUserId: String,
     private val currentUserEmail: String? = null,
     private val currentUserEmailVerified: Boolean = false

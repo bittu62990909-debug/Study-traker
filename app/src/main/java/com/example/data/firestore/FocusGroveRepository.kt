@@ -2,6 +2,7 @@ package com.example.data.firestore
 
 import android.content.Context
 import com.example.R
+import com.example.data.FocusGroveDataSource
 import com.example.data.model.AdminRecord
 import com.example.data.model.Announcement
 import com.example.data.model.BlockedAppRule
@@ -31,7 +32,7 @@ import kotlinx.coroutines.tasks.await
 class FocusGroveRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth
-) {
+) : FocusGroveDataSource {
     constructor(context: Context) : this(
         FirebaseFirestore.getInstance(
             context.applicationContext.getString(R.string.firestore_database_id)
@@ -51,7 +52,7 @@ class FocusGroveRepository(
 
     // --- REALTIME SNAPSHOT OBSERVERS ---
 
-    fun observeUserProfile(userId: String): Flow<UserProfile?> = flow {
+    override fun observeUserProfile(userId: String): Flow<UserProfile?> = flow {
         val uid = requireUserId(userId)
         val path = "users/$uid"
         emitAll(
@@ -71,7 +72,7 @@ class FocusGroveRepository(
         )
     }
 
-    fun observeSchedules(userId: String): Flow<List<StudyScheduleItem>> = flow {
+    override fun observeSchedules(userId: String): Flow<List<StudyScheduleItem>> = flow {
         val uid = requireUserId(userId)
         val path = "users/$uid/study_schedules"
         emitAll(
@@ -90,7 +91,7 @@ class FocusGroveRepository(
         )
     }
 
-    fun observeGoals(userId: String): Flow<List<StudyGoal>> = flow {
+    override fun observeGoals(userId: String): Flow<List<StudyGoal>> = flow {
         val uid = requireUserId(userId)
         val path = "users/$uid/study_goals"
         emitAll(
@@ -109,7 +110,7 @@ class FocusGroveRepository(
         )
     }
 
-    fun observeFocusSessions(userId: String): Flow<List<FocusSession>> = flow {
+    override fun observeFocusSessions(userId: String): Flow<List<FocusSession>> = flow {
         val uid = requireUserId(userId)
         val path = "users/$uid/focus_sessions"
         emitAll(
@@ -128,7 +129,7 @@ class FocusGroveRepository(
         )
     }
 
-    fun observeBlockedApps(userId: String): Flow<List<BlockedAppRule>> = flow {
+    override fun observeBlockedApps(userId: String): Flow<List<BlockedAppRule>> = flow {
         val uid = requireUserId(userId)
         val path = "users/$uid/blocked_apps"
         emitAll(
@@ -165,7 +166,7 @@ class FocusGroveRepository(
 
     // --- USER PROFILE & ONBOARDING MUTATIONS ---
 
-    suspend fun saveOnboardingProfile(
+    override suspend fun saveOnboardingProfile(
         userId: String,
         displayName: String,
         studyTrack: String,
@@ -233,7 +234,7 @@ class FocusGroveRepository(
         }
     }
 
-    suspend fun updateStrictMode(userId: String, enabled: Boolean): Result<Unit> {
+    override suspend fun updateStrictMode(userId: String, enabled: Boolean): Result<Unit> {
         val path = "users/$userId"
         return try {
             val uid = requireUserId(userId)
@@ -252,11 +253,11 @@ class FocusGroveRepository(
         }
     }
 
-    suspend fun selectOrUnlockTreeSpecies(
+    override suspend fun selectOrUnlockTreeSpecies(
         userId: String,
         species: TreeSpecies,
         currentProfile: UserProfile,
-        hasProAccess: Boolean = false
+        hasProAccess: Boolean
     ): Result<Unit> {
         val path = "users/$userId"
         return try {
@@ -284,7 +285,7 @@ class FocusGroveRepository(
         }
     }
 
-    suspend fun updateProfileStatsAfterSession(
+    override suspend fun updateProfileStatsAfterSession(
         userId: String,
         profile: UserProfile,
         addedCoins: Int,
@@ -321,7 +322,7 @@ class FocusGroveRepository(
 
     // --- STUDY SCHEDULE MUTATIONS ---
 
-    suspend fun addScheduleItem(userId: String, item: StudyScheduleItem): Result<String> {
+    override suspend fun addScheduleItem(userId: String, item: StudyScheduleItem): Result<String> {
         var docPath = "users/$userId/study_schedules"
         return try {
             val uid = requireUserId(userId)
@@ -352,7 +353,7 @@ class FocusGroveRepository(
         }
     }
 
-    suspend fun toggleScheduleCompleted(userId: String, scheduleId: String, completed: Boolean): Result<Unit> {
+    override suspend fun toggleScheduleCompleted(userId: String, scheduleId: String, completed: Boolean): Result<Unit> {
         val docPath = "users/$userId/study_schedules/$scheduleId"
         return try {
             val uid = requireUserId(userId)
@@ -373,7 +374,7 @@ class FocusGroveRepository(
         }
     }
 
-    suspend fun toggleScheduleReminder(
+    override suspend fun toggleScheduleReminder(
         userId: String,
         scheduleId: String,
         enabled: Boolean,
@@ -400,7 +401,7 @@ class FocusGroveRepository(
         }
     }
 
-    suspend fun deleteScheduleItem(userId: String, scheduleId: String): Result<Unit> {
+    override suspend fun deleteScheduleItem(userId: String, scheduleId: String): Result<Unit> {
         val docPath = "users/$userId/study_schedules/$scheduleId"
         return try {
             val uid = requireUserId(userId)
@@ -417,7 +418,7 @@ class FocusGroveRepository(
 
     // --- STUDY GOALS MUTATIONS ---
 
-    suspend fun addGoal(userId: String, goal: StudyGoal): Result<String> {
+    override suspend fun addGoal(userId: String, goal: StudyGoal): Result<String> {
         var docPath = "users/$userId/study_goals"
         return try {
             val uid = requireUserId(userId)
@@ -450,11 +451,11 @@ class FocusGroveRepository(
         }
     }
 
-    suspend fun logGoalProgress(
+    override suspend fun logGoalProgress(
         userId: String,
         goal: StudyGoal,
         addedMinutes: Int,
-        addedSessions: Int = 1
+        addedSessions: Int
     ): Result<Unit> {
         val docPath = "users/$userId/study_goals/${goal.id}"
         return try {
@@ -481,7 +482,7 @@ class FocusGroveRepository(
         }
     }
 
-    suspend fun deleteGoal(userId: String, goalId: String): Result<Unit> {
+    override suspend fun deleteGoal(userId: String, goalId: String): Result<Unit> {
         val docPath = "users/$userId/study_goals/$goalId"
         return try {
             val uid = requireUserId(userId)
@@ -498,7 +499,7 @@ class FocusGroveRepository(
 
     // --- FOCUS SESSION (VIRTUAL FOREST) MUTATIONS ---
 
-    suspend fun recordFocusSession(userId: String, session: FocusSession): Result<String> {
+    override suspend fun recordFocusSession(userId: String, session: FocusSession): Result<String> {
         var docPath = "users/$userId/focus_sessions"
         return try {
             val uid = requireUserId(userId)
@@ -535,7 +536,7 @@ class FocusGroveRepository(
 
     // --- BLOCKED APP SHIELD RULES MUTATIONS ---
 
-    suspend fun addBlockedAppRule(userId: String, rule: BlockedAppRule): Result<String> {
+    override suspend fun addBlockedAppRule(userId: String, rule: BlockedAppRule): Result<String> {
         var docPath = "users/$userId/blocked_apps"
         return try {
             val uid = requireUserId(userId)
@@ -562,7 +563,7 @@ class FocusGroveRepository(
         }
     }
 
-    suspend fun updateBlockedAppRule(
+    override suspend fun updateBlockedAppRule(
         userId: String,
         ruleId: String,
         blockDuringFocus: Boolean,
@@ -589,7 +590,7 @@ class FocusGroveRepository(
         }
     }
 
-    suspend fun incrementAppBlockedCount(
+    override suspend fun incrementAppBlockedCount(
         userId: String,
         ruleId: String,
         nextBlockedCount: Int
@@ -614,7 +615,7 @@ class FocusGroveRepository(
         }
     }
 
-    suspend fun deleteBlockedAppRule(userId: String, ruleId: String): Result<Unit> {
+    override suspend fun deleteBlockedAppRule(userId: String, ruleId: String): Result<Unit> {
         val docPath = "users/$userId/blocked_apps/$ruleId"
         return try {
             val uid = requireUserId(userId)
@@ -631,7 +632,7 @@ class FocusGroveRepository(
 
     // --- STUDENT ANNOUNCEMENTS & ADMIN PANEL OPERATIONS ---
 
-    fun observeActiveAnnouncements(): Flow<List<Announcement>> = flow {
+    override fun observeActiveAnnouncements(): Flow<List<Announcement>> = flow {
         val uid = requireUserId()
         val path = "announcements"
         emitAll(
@@ -651,7 +652,7 @@ class FocusGroveRepository(
         )
     }
 
-    fun observeHasAdminRecord(userId: String): Flow<Boolean> = flow {
+    override fun observeHasAdminRecord(userId: String): Flow<Boolean> = flow {
         val uid = requireUserId(userId)
         val path = "admins/$uid"
         emitAll(
@@ -665,7 +666,7 @@ class FocusGroveRepository(
         )
     }
 
-    fun observeAllStudents(): Flow<List<UserProfile>> = flow {
+    override fun observeAllStudents(): Flow<List<UserProfile>> = flow {
         val uid = requireUserId()
         val path = "users"
         emitAll(
@@ -684,7 +685,7 @@ class FocusGroveRepository(
         )
     }
 
-    fun observeAllAnnouncements(): Flow<List<Announcement>> = flow {
+    override fun observeAllAnnouncements(): Flow<List<Announcement>> = flow {
         val uid = requireUserId()
         val path = "announcements"
         emitAll(
@@ -703,7 +704,7 @@ class FocusGroveRepository(
         )
     }
 
-    fun observeAdminRecords(): Flow<List<AdminRecord>> = flow {
+    override fun observeAdminRecords(): Flow<List<AdminRecord>> = flow {
         val uid = requireUserId()
         val path = "admins"
         emitAll(
@@ -722,7 +723,7 @@ class FocusGroveRepository(
         )
     }
 
-    suspend fun adminAwardStudentCoins(student: UserProfile, deltaCoins: Int): Result<Unit> {
+    override suspend fun adminAwardStudentCoins(student: UserProfile, deltaCoins: Int): Result<Unit> {
         val targetUid = student.userId.ifBlank { student.id }
         val docPath = "users/$targetUid"
         return try {
@@ -744,7 +745,7 @@ class FocusGroveRepository(
         }
     }
 
-    suspend fun adminToggleStudentStrictMode(student: UserProfile): Result<Unit> {
+    override suspend fun adminToggleStudentStrictMode(student: UserProfile): Result<Unit> {
         val targetUid = student.userId.ifBlank { student.id }
         val docPath = "users/$targetUid"
         return try {
@@ -765,7 +766,7 @@ class FocusGroveRepository(
         }
     }
 
-    suspend fun publishAnnouncement(title: String, message: String, category: String): Result<String> {
+    override suspend fun publishAnnouncement(title: String, message: String, category: String): Result<String> {
         var docPath = "announcements"
         return try {
             val uid = requireUserId()
@@ -791,7 +792,7 @@ class FocusGroveRepository(
         }
     }
 
-    suspend fun toggleAnnouncementActive(announcementId: String, active: Boolean): Result<Unit> {
+    override suspend fun toggleAnnouncementActive(announcementId: String, active: Boolean): Result<Unit> {
         val docPath = "announcements/$announcementId"
         return try {
             requireUserId()
@@ -811,7 +812,7 @@ class FocusGroveRepository(
         }
     }
 
-    suspend fun deleteAnnouncement(announcementId: String): Result<Unit> {
+    override suspend fun deleteAnnouncement(announcementId: String): Result<Unit> {
         val docPath = "announcements/$announcementId"
         return try {
             requireUserId()
@@ -826,7 +827,7 @@ class FocusGroveRepository(
         }
     }
 
-    suspend fun grantAdminRecord(targetUid: String, email: String): Result<Unit> {
+    override suspend fun grantAdminRecord(targetUid: String, email: String): Result<Unit> {
         val docPath = "admins/$targetUid"
         return try {
             requireUserId()
@@ -846,7 +847,7 @@ class FocusGroveRepository(
         }
     }
 
-    suspend fun revokeAdminRecord(targetUid: String): Result<Unit> {
+    override suspend fun revokeAdminRecord(targetUid: String): Result<Unit> {
         val docPath = "admins/$targetUid"
         return try {
             requireUserId()
@@ -863,7 +864,7 @@ class FocusGroveRepository(
 
     // --- DIRECT UPI SUBSCRIPTION & ADMIN PAYMENT MANAGEMENT ---
 
-    fun observeSubscriptionConfig(): Flow<SubscriptionConfig> = flow {
+    override fun observeSubscriptionConfig(): Flow<SubscriptionConfig> = flow {
         val uid = requireUserId()
         val path = "app_config/subscription"
         emitAll(
@@ -883,7 +884,7 @@ class FocusGroveRepository(
         )
     }
 
-    fun observeMyPaymentRequests(userId: String): Flow<List<PaymentRequest>> = flow {
+    override fun observeMyPaymentRequests(userId: String): Flow<List<PaymentRequest>> = flow {
         val uid = requireUserId(userId)
         val path = "payment_requests"
         emitAll(
@@ -903,7 +904,7 @@ class FocusGroveRepository(
         )
     }
 
-    fun observeAllPaymentRequests(): Flow<List<PaymentRequest>> = flow {
+    override fun observeAllPaymentRequests(): Flow<List<PaymentRequest>> = flow {
         val uid = requireUserId()
         val path = "payment_requests"
         emitAll(
@@ -930,7 +931,7 @@ class FocusGroveRepository(
         )
     }
 
-    suspend fun submitUpiPaymentRequest(
+    override suspend fun submitUpiPaymentRequest(
         userId: String,
         studentName: String,
         studentEmail: String,
@@ -980,7 +981,7 @@ class FocusGroveRepository(
         }
     }
 
-    suspend fun adminSaveSubscriptionConfig(config: SubscriptionConfig): Result<Unit> {
+    override suspend fun adminSaveSubscriptionConfig(config: SubscriptionConfig): Result<Unit> {
         val docPath = "app_config/subscription"
         return try {
             requireUserId()
@@ -1008,7 +1009,7 @@ class FocusGroveRepository(
      * Atomically approves a student's UPI payment request AND activates their Pro subscription
      * so all Pro sections unlock directly in real time.
      */
-    suspend fun adminApprovePaymentRequest(request: PaymentRequest): Result<Unit> {
+    override suspend fun adminApprovePaymentRequest(request: PaymentRequest): Result<Unit> {
         val docPath = "payment_requests/${request.id}"
         return try {
             requireUserId()
@@ -1044,7 +1045,7 @@ class FocusGroveRepository(
         }
     }
 
-    suspend fun adminRejectPaymentRequest(requestId: String, reason: String): Result<Unit> {
+    override suspend fun adminRejectPaymentRequest(requestId: String, reason: String): Result<Unit> {
         val docPath = "payment_requests/$requestId"
         return try {
             requireUserId()
@@ -1065,7 +1066,7 @@ class FocusGroveRepository(
         }
     }
 
-    suspend fun adminSetStudentSubscription(
+    override suspend fun adminSetStudentSubscription(
         studentUid: String,
         tier: String,
         planKey: String,
