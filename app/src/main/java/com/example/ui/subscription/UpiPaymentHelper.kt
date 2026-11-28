@@ -16,7 +16,12 @@ import android.provider.MediaStore
 import android.util.Base64
 import androidx.core.content.FileProvider
 import com.google.zxing.BarcodeFormat
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.DecodeHintType
 import com.google.zxing.EncodeHintType
+import com.google.zxing.MultiFormatReader
+import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import java.io.ByteArrayOutputStream
@@ -35,11 +40,30 @@ data class UpiIntentOutcome(
     val rawMessage: String
 )
 
+data class ParsedUpiQr(
+    val upiId: String,
+    val merchantName: String,
+    val merchantCode: String,
+    val mode: String,
+    val purpose: String,
+    val orgId: String,
+    val sign: String,
+    val rawPayload: String
+) {
+    val isBusinessMerchantQr: Boolean
+        get() = merchantCode.isNotBlank() && merchantCode != "0000"
+}
+
+data class ProcessedQrUpload(
+    val base64: String,
+    val parsedQr: ParsedUpiQr?
+)
+
 object UpiPaymentHelper {
 
     val popularUpiApps = listOf(
-        KnownUpiApp("GPay", "com.google.android.apps.nbu.paisa.user"),
         KnownUpiApp("PhonePe", "com.phonepe.app"),
+        KnownUpiApp("GPay", "com.google.android.apps.nbu.paisa.user"),
         KnownUpiApp("Paytm", "net.one97.paytm"),
         KnownUpiApp("BHIM", "in.org.npci.upiapp"),
         KnownUpiApp("FamPay", "com.fampay.in"),
@@ -56,11 +80,15 @@ object UpiPaymentHelper {
     }
 
     /**
-     * Builds a clean NPCI-compliant upi://pay URI using Uri.Builder to prevent parameter injection.
+     * Builds a clean NPCI-compliant upi://pay URI.
      *
-     * Note for India UPI:
-     * - For QR codes on Personal (P2P) UPI IDs, omitting fixed `am` avoids bank intent-limit rejections
-     *   when uploaded from Gallery, while Merchant/Business UPI IDs can include `am` seamlessly.
+     * CRITICAL INDIA UPI RULES:
+     * - NEVER attach a fabricated `tr=` (Transaction Reference ID) without a registered gateway
+     *   merchant code + bank signature — fake `tr=` causes PhonePe/GPay/Paytm to immediately
+     *   reject payments with "Transaction declined for security reasons".
+     * - If Admin uploaded a PhonePe Business / Merchant QR (`parsedQr` with valid `mc`),
+     *   preserve its authentic `pa`, `pn`, `mc`, `mode`, `purpose`, `orgid` so merchant UPI
+     *   payments succeed directly inside PhonePe/GPay/Paytm!
      */
     fun buildUpiUri(
         upiId: String,
@@ -68,28 +96,82 @@ object UpiPaymentHelper {
         amountInr: Int,
         note: String,
         includeAmount: Boolean = true,
-        includeTxnRef: Boolean = false
+        parsedQr: ParsedUpiQr? = null
     ): Uri {
+        val effectivePa = upiId.trim().ifBlank { parsedQr?.upiId.orEmpty() }
+        val effectivePn = parsedQr?.merchantName?.takeIf { it.isNotBlank() }
+            ?: sanitizeUpiText(merchantName, "FocusGrove Prime")
+
         val builder = Uri.Builder()
             .scheme("upi")
             .authority("pay")
-            .appendQueryParameter("pa", upiId.trim())
-            .appendQueryParameter("pn", sanitizeUpiText(merchantName, "FocusGrove Prime"))
+            .appendQueryParameter("pa", effectivePa)
+            .appendQueryParameter("pn", effectivePn)
             .appendQueryParameter("cu", "INR")
-            .appendQueryParameter("tn", sanitizeUpiText(note, "FocusGrove Prime"))
+
+        if (parsedQr != null && parsedQr.isBusinessMerchantQr) {
+            builder.appendQueryParameter("mc", parsedQr.merchantCode)
+            if (parsedQr.mode.isNotBlank()) builder.appendQueryParameter("mode", parsedQr.mode)
+            if (parsedQr.purpose.isNotBlank()) builder.appendQueryParameter("purpose", parsedQr.purpose)
+            if (parsedQr.orgId.isNotBlank()) builder.appendQueryParameter("orgid", parsedQr.orgId)
+        }
+
         if (includeAmount && amountInr > 0) {
-            builder.appendQueryParameter("am", "$amountInr.00")
+            builder.appendQueryParameter("am", "$amountInr")
         }
-        if (includeTxnRef) {
-            builder.appendQueryParameter("tr", "FG${System.currentTimeMillis()}")
+
+        val cleanNote = sanitizeUpiText(note, "FocusGrove Prime")
+        if (cleanNote.isNotBlank()) {
+            builder.appendQueryParameter("tn", cleanNote)
         }
+
         return builder.build()
     }
 
     /**
-     * Builds a direct UPI Intent intended for ActivityResultContracts.StartActivityForResult().
-     * CRITICAL: Does NOT add FLAG_ACTIVITY_NEW_TASK because GPay/PhonePe/Paytm require a non-null
-     * callingActivity from startActivityForResult() or they reject the UPI transaction immediately!
+     * Dynamically discovers ALL installed UPI apps on the phone (PhonePe, GPay, Paytm, BHIM,
+     * FamPay, Amazon Pay, CRED, Super.money, etc.) using both `upi://pay` intent resolution
+     * and explicit package visibility queries.
+     */
+    fun discoverInstalledUpiApps(context: Context): List<KnownUpiApp> {
+        val pm = context.packageManager
+        val discovered = LinkedHashMap<String, KnownUpiApp>()
+
+        // 1. Add known popular UPI apps in priority order if installed
+        for (app in popularUpiApps) {
+            if (isPackageInstalled(context, app.packageName)) {
+                discovered[app.packageName] = app
+            }
+        }
+
+        // 2. Discover any additional installed UPI handlers (e.g., CRED, Navi, Slice, Bank UPIs)
+        val probe = Intent(Intent.ACTION_VIEW, Uri.parse("upi://pay"))
+        val resolved = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.queryIntentActivities(probe, PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.queryIntentActivities(probe, PackageManager.MATCH_DEFAULT_ONLY)
+            }
+        }.getOrDefault(emptyList())
+
+        for (info in resolved) {
+            val pkg = info.activityInfo?.packageName ?: continue
+            if (pkg !in discovered) {
+                val label = runCatching { info.loadLabel(pm).toString().trim() }
+                    .getOrNull()
+                    ?.takeIf { it.isNotBlank() }
+                    ?: pkg
+                discovered[pkg] = KnownUpiApp(label = label, packageName = pkg)
+            }
+        }
+        return discovered.values.toList()
+    }
+
+    /**
+     * Builds a direct UPI Intent targeting a specific UPI app package (preferred on ColorOS/MIUI/
+     * Android 13-16 because Intent.createChooser often breaks startActivityForResult callbacks on
+     * PhonePe & GPay!). Never adds FLAG_ACTIVITY_NEW_TASK so callingActivity stays non-null.
      */
     fun buildDirectUpiIntent(
         context: Context,
@@ -102,10 +184,24 @@ object UpiPaymentHelper {
                 setPackage(targetPackage)
             }
         }
-        val handlers = context.packageManager.queryIntentActivities(baseIntent, 0)
+        val handlers = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.queryIntentActivities(
+                    baseIntent,
+                    PackageManager.ResolveInfoFlags.of(0)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.queryIntentActivities(baseIntent, 0)
+            }
+        }.getOrDefault(emptyList())
+
         if (handlers.isEmpty()) return null
 
         return if (targetPackage != null || handlers.size == 1) {
+            if (targetPackage == null && handlers.size == 1) {
+                baseIntent.setPackage(handlers.first().activityInfo.packageName)
+            }
             baseIntent
         } else {
             Intent.createChooser(baseIntent, "Pay ₹$amountInr via UPI")
@@ -115,7 +211,6 @@ object UpiPaymentHelper {
     /**
      * Parses the NPCI standard `response` string returned by GPay / PhonePe / Paytm / BHIM
      * from ActivityResultContracts.StartActivityForResult().
-     * Example: "txnId=UPI123&responseCode=00&ApprovalRefNo=432198765432&Status=SUCCESS&txnRef=FG123"
      */
     fun parseUpiActivityResult(data: Intent?): UpiIntentOutcome {
         val raw = data?.getStringExtra("response")?.trim().orEmpty()
@@ -152,6 +247,69 @@ object UpiPaymentHelper {
             utrOrRef = ref,
             rawMessage = raw
         )
+    }
+
+    /**
+     * Decodes a QR code string from any Bitmap (such as an Admin-uploaded PhonePe QR screenshot)
+     * using ZXing MultiFormatReader.
+     */
+    fun decodeQrFromBitmap(bitmap: Bitmap): String? {
+        return try {
+            val w = bitmap.width
+            val h = bitmap.height
+            if (w <= 0 || h <= 0) return null
+            // Limit decode resolution to <= 1200px to avoid OOM on 4K phone screenshots
+            val maxDecode = 1200
+            val scale = minOf(maxDecode.toFloat() / w, maxDecode.toFloat() / h, 1f)
+            val working = if (scale < 1f) {
+                Bitmap.createScaledBitmap(
+                    bitmap,
+                    (w * scale).toInt().coerceAtLeast(1),
+                    (h * scale).toInt().coerceAtLeast(1),
+                    true
+                )
+            } else bitmap
+
+            val pixels = IntArray(working.width * working.height)
+            working.getPixels(pixels, 0, working.width, 0, 0, working.width, working.height)
+            if (working !== bitmap) working.recycle()
+
+            val source = RGBLuminanceSource(working.width, working.height, pixels)
+            val binaryBitmap = BinaryBitmap(HybridBinarizer(source))
+            val hints = mapOf(
+                DecodeHintType.TRY_HARDER to true,
+                DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE)
+            )
+            MultiFormatReader().decode(binaryBitmap, hints)?.text?.trim()?.takeIf { it.isNotBlank() }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Parses a decoded PhonePe / GPay / Paytm / BharatPe QR payload (`upi://pay?pa=...&pn=...&mc=...`).
+     */
+    fun parseUpiQrPayload(rawPayload: String?): ParsedUpiQr? {
+        if (rawPayload.isNullOrBlank()) return null
+        val trimmed = rawPayload.trim()
+        if (!trimmed.startsWith("upi://", ignoreCase = true)) return null
+        return try {
+            val uri = Uri.parse(trimmed)
+            val pa = uri.getQueryParameter("pa")?.trim().orEmpty()
+            if (pa.isBlank() || !pa.contains("@")) return null
+            ParsedUpiQr(
+                upiId = pa,
+                merchantName = uri.getQueryParameter("pn")?.trim().orEmpty(),
+                merchantCode = uri.getQueryParameter("mc")?.trim().orEmpty(),
+                mode = uri.getQueryParameter("mode")?.trim().orEmpty(),
+                purpose = uri.getQueryParameter("purpose")?.trim().orEmpty(),
+                orgId = uri.getQueryParameter("orgid")?.trim().orEmpty(),
+                sign = uri.getQueryParameter("sign")?.trim().orEmpty(),
+                rawPayload = trimmed
+            )
+        } catch (_: Exception) {
+            null
+        }
     }
 
     /**
@@ -204,7 +362,6 @@ object UpiPaymentHelper {
 
     /**
      * Opens a specific UPI app's home screen directly after copying Admin's UPI ID / saving QR.
-     * Bypasses NPCI personal-UPI deep-link restrictions 100% of the time!
      */
     fun openUpiAppDirectly(context: Context, packageName: String): Boolean {
         val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName) ?: return false
@@ -251,10 +408,9 @@ object UpiPaymentHelper {
     }
 
     /**
-     * Shares the generated UPI QR PNG via FileProvider directly to PhonePe / GPay / Paytm / BHIM.
-     * Because UPI apps scan shared QR images via their native QR-from-Gallery pipeline rather than
-     * third-party `upi://pay` deep-links, this avoids NPCI/PhonePe "declined for security reasons"
-     * errors on personal (P2P) UPI IDs like @fam, @ybl, @okaxis!
+     * Shares the UPI QR PNG via FileProvider directly to PhonePe / GPay / Paytm / BHIM.
+     * UPI apps automatically scan shared QR images through their native QR pipeline,
+     * bypassing NPCI personal-UPI deep-link blocks 100% of the time!
      */
     fun shareQrImageToUpiApp(
         context: Context,
@@ -301,14 +457,17 @@ object UpiPaymentHelper {
 
     /**
      * Reads an Admin-selected PhonePe/Business QR photo from Android Photo Picker,
-     * scales it cleanly to max 420px, and returns a compact Base64 JPEG string (< 140 KB).
+     * decodes its embedded UPI QR payload BEFORE resizing (for max accuracy),
+     * scales crisply up to 560px, and returns both Base64 (< 145 KB) and parsed UPI details.
      */
-    fun encodeQrImageUriToBase64(context: Context, uri: Uri): String? {
+    fun processUploadedQrImage(context: Context, uri: Uri): ProcessedQrUpload? {
         return try {
             val rawBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                 ?: return null
             val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size) ?: return null
-            val maxDim = 420
+            val parsedQr = parseUpiQrPayload(decodeQrFromBitmap(decoded))
+
+            val maxDim = 560
             val scale = minOf(maxDim.toFloat() / decoded.width, maxDim.toFloat() / decoded.height, 1f)
             val resized = if (scale < 1f) {
                 Bitmap.createScaledBitmap(
@@ -318,18 +477,19 @@ object UpiPaymentHelper {
                     true
                 )
             } else decoded
-            var quality = 82
+            var quality = 86
             var encoded = ""
-            while (quality >= 40) {
+            while (quality >= 38) {
                 val baos = ByteArrayOutputStream()
                 resized.compress(Bitmap.CompressFormat.JPEG, quality, baos)
                 encoded = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
                 if (encoded.length <= 145_000) break
-                quality -= 12
+                quality -= 10
             }
             if (resized !== decoded) resized.recycle()
             decoded.recycle()
-            encoded.takeIf { it.isNotBlank() && it.length <= 150_000 }
+            val cleanBase64 = encoded.takeIf { it.isNotBlank() && it.length <= 150_000 } ?: return null
+            ProcessedQrUpload(base64 = cleanBase64, parsedQr = parsedQr)
         } catch (_: Exception) {
             null
         }

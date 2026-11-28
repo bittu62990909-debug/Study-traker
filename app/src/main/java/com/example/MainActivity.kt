@@ -737,12 +737,16 @@ private fun FocusGroveAuthenticatedShell(
                                         onSelectSpecies = { species -> viewModel.selectOrUnlockSpecies(species, hasProAccess) },
                                         onSelectSoundscape = { sound ->
                                             if (sound.isPrimeOnly && !hasProAccess) {
-                                                viewModel.showMessage("Focus Soundscapes are included in Prime — upgrade via UPI!")
+                                                viewModel.showMessage("${sound.label} is a Prime soundscape — Soft Rain is free or unlock Prime via UPI!")
                                                 currentTab = GroveTab.PRIME
                                             } else {
-                                                viewModel.setSoundscape(sound, hasProAccess)
+                                                viewModel.setSoundscape(sound, hasProAccess, context)
                                             }
                                         },
+                                        onToggleSoundPlayback = {
+                                            viewModel.toggleSoundPlayback(hasProAccess, context)
+                                        },
+                                        onChangeSoundVolume = viewModel::setSoundVolume,
                                         onToggleHardLock = viewModel::setHardLockEnabled,
                                         onToggleOrAddBlockedApp = { pkg, name, cat, limit ->
                                             val currentlyBlocked = blockedApps.any { it.packageName == pkg && it.blockDuringFocus }
@@ -758,7 +762,8 @@ private fun FocusGroveAuthenticatedShell(
                                             val effectiveHardLock = timerState.hardLockEnabled && hasProAccess
                                             val (startMs, endMs) = viewModel.startFocusSession(
                                                 hardLockActive = effectiveHardLock,
-                                                isPrime = hasProAccess
+                                                isPrime = hasProAccess,
+                                                context = context
                                             ) { speciesName, minutes, coins ->
                                                 AppBlockMonitorService.stopStudyBlock(context)
                                                 ReminderScheduler.sendTreeGrownNotification(

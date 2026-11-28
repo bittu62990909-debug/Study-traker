@@ -1,5 +1,6 @@
 package com.example.viewmodel
 
+import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -58,6 +59,8 @@ data class FocusTimerUiState(
     val linkedGoalId: String? = null,
     val selectedSpecies: TreeSpecies = TreeSpecies.EMERALD_PINE,
     val selectedSoundscape: FocusSoundscape = FocusSoundscape.SILENT,
+    val soundscapeVolume: Float = 0.78f,
+    val isSoundPlaying: Boolean = false,
     val isPrimeSession: Boolean = false,
     val strictModeEnabled: Boolean = true,
     val hardLockEnabled: Boolean = false,
@@ -237,6 +240,19 @@ class FocusGroveViewModel(
     val isSavingOnboarding: StateFlow<Boolean> = _isSavingOnboarding.asStateFlow()
 
     private var timerJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            FocusAmbientAudioEngine.isPlaying.collect { playing ->
+                _timerState.update { it.copy(isSoundPlaying = playing) }
+            }
+        }
+        viewModelScope.launch {
+            FocusAmbientAudioEngine.volume.collect { vol ->
+                _timerState.update { it.copy(soundscapeVolume = vol) }
+            }
+        }
+    }
 
     fun syncTimerPreferencesFromProfile(speciesKey: String, strictMode: Boolean) {
         _timerState.update { cur ->
@@ -419,20 +435,53 @@ class FocusGroveViewModel(
         }
     }
 
-    fun setSoundscape(soundscape: FocusSoundscape, hasProAccess: Boolean) {
+    fun setSoundscape(soundscape: FocusSoundscape, hasProAccess: Boolean, context: Context? = null) {
         if (soundscape.isPrimeOnly && !hasProAccess) {
-            _statusBanner.value = "Focus Soundscapes are a Prime perk — unlock Prime via UPI!"
+            _statusBanner.value = "${soundscape.label} is a Prime soundscape — Soft Rain is free or unlock Prime via UPI!"
             return
         }
         _timerState.update { it.copy(selectedSoundscape = soundscape) }
-        if (_timerState.value.phase == FocusPhase.RUNNING) {
-            FocusAmbientAudioEngine.start(soundscape)
+        if (soundscape == FocusSoundscape.SILENT) {
+            FocusAmbientAudioEngine.stop()
+        } else {
+            // Instant live audio playback in both IDLE (preview) and RUNNING (focus) modes!
+            FocusAmbientAudioEngine.start(
+                soundscape = soundscape,
+                context = context,
+                initialVolume = _timerState.value.soundscapeVolume
+            )
         }
+    }
+
+    fun toggleSoundPlayback(hasProAccess: Boolean, context: Context? = null) {
+        val state = _timerState.value
+        if (FocusAmbientAudioEngine.isPlaying.value) {
+            FocusAmbientAudioEngine.stop()
+            return
+        }
+        val target = when {
+            state.selectedSoundscape == FocusSoundscape.SILENT -> FocusSoundscape.SOFT_RAIN
+            state.selectedSoundscape.isPrimeOnly && !hasProAccess -> FocusSoundscape.SOFT_RAIN
+            else -> state.selectedSoundscape
+        }
+        _timerState.update { it.copy(selectedSoundscape = target) }
+        FocusAmbientAudioEngine.start(
+            soundscape = target,
+            context = context,
+            initialVolume = state.soundscapeVolume
+        )
+    }
+
+    fun setSoundVolume(volume: Float) {
+        val clamped = volume.coerceIn(0.05f, 1.0f)
+        _timerState.update { it.copy(soundscapeVolume = clamped) }
+        FocusAmbientAudioEngine.setVolume(clamped)
     }
 
     fun startFocusSession(
         hardLockActive: Boolean = _timerState.value.hardLockEnabled,
         isPrime: Boolean = false,
+        context: Context? = null,
         onCompleteCallback: ((speciesName: String, minutes: Int, coins: Int) -> Unit)? = null
     ): Pair<Long, Long> {
         val current = _timerState.value
@@ -442,7 +491,11 @@ class FocusGroveViewModel(
 
         val blockedCount = (blockedAppsState.value as? UiState.Success)?.data
             ?.count { it.blockDuringFocus } ?: 0
-        val effectiveSound = if (isPrime) current.selectedSoundscape else FocusSoundscape.SILENT
+        val effectiveSound = if (isPrime || !current.selectedSoundscape.isPrimeOnly) {
+            current.selectedSoundscape
+        } else {
+            FocusSoundscape.SILENT
+        }
         val totalSecs = current.plannedMinutes * 60
         val startMs = System.currentTimeMillis()
         val endMs = startMs + totalSecs * 1000L
@@ -466,7 +519,15 @@ class FocusGroveViewModel(
             )
         }
 
-        FocusAmbientAudioEngine.start(effectiveSound)
+        if (effectiveSound != FocusSoundscape.SILENT) {
+            FocusAmbientAudioEngine.start(
+                soundscape = effectiveSound,
+                context = context,
+                initialVolume = current.soundscapeVolume
+            )
+        } else {
+            FocusAmbientAudioEngine.stop()
+        }
         launchCountdownLoop(endMs = endMs, onCompleteCallback = onCompleteCallback)
         return startMs to endMs
     }

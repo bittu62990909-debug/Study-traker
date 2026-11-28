@@ -129,14 +129,28 @@ fun AdminPanelScreen(
     var supportNoteInput by remember { mutableStateOf(subscriptionConfig.supportNote) }
     var proGatingInput by remember { mutableStateOf(subscriptionConfig.proGatingEnabled) }
     var customQrBase64Input by remember { mutableStateOf(subscriptionConfig.customQrBase64) }
+    var detectedQrStatus by remember { mutableStateOf<String?>(null) }
 
     val qrPhotoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            val encoded = UpiPaymentHelper.encodeQrImageUriToBase64(context, uri)
-            if (encoded != null) {
-                customQrBase64Input = encoded
+            val processed = UpiPaymentHelper.processUploadedQrImage(context, uri)
+            if (processed != null) {
+                customQrBase64Input = processed.base64
+                val parsed = processed.parsedQr
+                if (parsed != null) {
+                    upiIdInput = parsed.upiId
+                    if (parsed.merchantName.isNotBlank() &&
+                        (merchantNameInput.isBlank() || merchantNameInput == "FocusGrove Pro" || merchantNameInput == "FocusGrove Prime")
+                    ) {
+                        merchantNameInput = parsed.merchantName
+                    }
+                    val qrKind = if (parsed.isBusinessMerchantQr) "Business QR" else "Personal UPI QR"
+                    detectedQrStatus = "Detected $qrKind (${parsed.upiId}) — tap Save below!"
+                } else {
+                    detectedQrStatus = "QR image loaded! Make sure your UPI ID above is filled, then tap Save."
+                }
             }
         }
     }
@@ -541,10 +555,23 @@ fun AdminPanelScreen(
                                             text = "Remove",
                                             icon = Icons.Rounded.Close,
                                             accentColor = CoralAlert,
-                                            onClick = { customQrBase64Input = "" },
+                                            onClick = {
+                                                customQrBase64Input = ""
+                                                detectedQrStatus = null
+                                            },
                                             modifier = Modifier.testTag("admin_remove_qr_button")
                                         )
                                     }
+                                }
+
+                                if (detectedQrStatus != null) {
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        text = detectedQrStatus!!,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = EmeraldMint,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
                                 }
 
                                 Spacer(Modifier.height(16.dp))

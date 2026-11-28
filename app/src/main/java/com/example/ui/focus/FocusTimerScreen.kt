@@ -42,6 +42,9 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
@@ -120,6 +123,8 @@ fun FocusTimerScreen(
     onSelectGoal: (String?) -> Unit,
     onSelectSpecies: (TreeSpecies) -> Unit,
     onSelectSoundscape: (FocusSoundscape) -> Unit,
+    onToggleSoundPlayback: () -> Unit,
+    onChangeSoundVolume: (Float) -> Unit,
     onToggleHardLock: (Boolean) -> Unit,
     onToggleOrAddBlockedApp: (packageName: String, appName: String, category: String, limitMins: Int) -> Unit,
     onStartFocus: () -> Unit,
@@ -447,6 +452,116 @@ fun FocusTimerScreen(
                                 }
                             }
 
+                            Spacer(Modifier.height(12.dp))
+
+                            // Live Focus Soundscape Mixer Bar (switch sounds, mute/play & adjust volume mid-session!)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(TealCrystal.copy(alpha = 0.10f))
+                                    .border(1.dp, TealCrystal.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (timerState.isSoundPlaying) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
+                                            contentDescription = "Focus Sound",
+                                            tint = if (timerState.isSoundPlaying) EmeraldMint else TextSecondary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Column {
+                                            Text(
+                                                text = if (timerState.isSoundPlaying) {
+                                                    "Playing · ${timerState.selectedSoundscape.label}"
+                                                } else {
+                                                    "Focus Sound · ${timerState.selectedSoundscape.label}"
+                                                },
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = TextPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "Tap any sound below or adjust volume live",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = TextSecondary
+                                            )
+                                        }
+                                    }
+                                    GlassPillChip(
+                                        label = if (timerState.isSoundPlaying) "Mute" else "Play",
+                                        selected = timerState.isSoundPlaying,
+                                        icon = if (timerState.isSoundPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                        accentColor = if (timerState.isSoundPlaying) EmeraldMint else TealCrystal,
+                                        onClick = onToggleSoundPlayback,
+                                        modifier = Modifier.testTag("running_sound_toggle_button")
+                                    )
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    FocusSoundscape.entries.forEach { sound ->
+                                        val locked = sound.isPrimeOnly && !hasProAccess
+                                        GlassPillChip(
+                                            label = if (locked) "${sound.label} ★" else sound.label,
+                                            selected = timerState.selectedSoundscape == sound && (sound == FocusSoundscape.SILENT || timerState.isSoundPlaying),
+                                            onClick = {
+                                                if (locked) onOpenSubscription() else onSelectSoundscape(sound)
+                                            },
+                                            accentColor = if (locked) AmberGlow else TealCrystal
+                                        )
+                                    }
+                                }
+                                if (timerState.selectedSoundscape != FocusSoundscape.SILENT) {
+                                    Spacer(Modifier.height(4.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.VolumeUp,
+                                            contentDescription = "Sound volume",
+                                            tint = TealCrystal,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Slider(
+                                            value = timerState.soundscapeVolume,
+                                            onValueChange = onChangeSoundVolume,
+                                            valueRange = 0.05f..1.0f,
+                                            colors = SliderDefaults.colors(
+                                                thumbColor = TealCrystal,
+                                                activeTrackColor = TealCrystal,
+                                                inactiveTrackColor = Color.White.copy(alpha = 0.16f)
+                                            ),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("running_sound_volume_slider")
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = "${(timerState.soundscapeVolume * 100).roundToInt()}%",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                                            color = TealCrystal
+                                        )
+                                    }
+                                }
+                            }
+
                             Spacer(Modifier.height(14.dp))
 
                             if (timerState.hardLockEnabled && hasProAccess) {
@@ -628,38 +743,69 @@ fun FocusTimerScreen(
 
                     Spacer(Modifier.height(14.dp))
 
-                    // Prime Ambient Focus Soundscapes Card
+                    // Ambient Focus Soundscapes Card (Live Preview + Volume Control)
                     GlassCard(
                         modifier = Modifier.fillMaxWidth(),
-                        tintColor = if (hasProAccess) TealCrystal.copy(alpha = 0.08f) else AmberGlow.copy(alpha = 0.07f)
+                        tintColor = if (timerState.isSoundPlaying) EmeraldMint.copy(alpha = 0.10f) else TealCrystal.copy(alpha = 0.08f),
+                        borderAccent = if (timerState.isSoundPlaying) EmeraldMint.copy(alpha = 0.55f) else GlassBorderHighlight.copy(alpha = 0.35f)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.MusicNote,
+                                    imageVector = if (timerState.isSoundPlaying) Icons.Rounded.VolumeUp else Icons.Rounded.MusicNote,
                                     contentDescription = "Focus Soundscapes",
-                                    tint = if (hasProAccess) TealCrystal else AmberGlow,
-                                    modifier = Modifier.size(18.dp)
+                                    tint = if (timerState.isSoundPlaying) EmeraldMint else TealCrystal,
+                                    modifier = Modifier.size(20.dp)
                                 )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = "Focus Soundscape",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = TextPrimary
-                                )
+                                Spacer(Modifier.width(8.dp))
+                                Column {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = "Focus Soundscape",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = TextPrimary
+                                        )
+                                        if (timerState.isSoundPlaying) {
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(
+                                                text = "PLAYING",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color(0xFF071512),
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .background(EmeraldMint)
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = timerState.selectedSoundscape.subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
-                            Text(
-                                text = if (hasProAccess) "PRIME ON" else "PRIME",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (hasProAccess) EmeraldMint else AmberGlow,
-                                fontWeight = FontWeight.Bold
+                            Spacer(Modifier.width(8.dp))
+                            GlassPillChip(
+                                label = if (timerState.isSoundPlaying) "Stop" else "Test",
+                                selected = timerState.isSoundPlaying,
+                                icon = if (timerState.isSoundPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                accentColor = if (timerState.isSoundPlaying) EmeraldMint else TealCrystal,
+                                onClick = onToggleSoundPlayback,
+                                modifier = Modifier.testTag("idle_sound_preview_button")
                             )
                         }
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(10.dp))
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -668,13 +814,52 @@ fun FocusTimerScreen(
                         ) {
                             FocusSoundscape.entries.forEach { sound ->
                                 val locked = sound.isPrimeOnly && !hasProAccess
+                                val isSelected = timerState.selectedSoundscape == sound
                                 GlassPillChip(
                                     label = if (locked) "${sound.label} ★" else sound.label,
-                                    selected = timerState.selectedSoundscape == sound,
+                                    selected = isSelected,
                                     onClick = {
                                         if (locked) onOpenSubscription() else onSelectSoundscape(sound)
                                     },
-                                    accentColor = if (locked) AmberGlow else TealCrystal
+                                    accentColor = when {
+                                        locked -> AmberGlow
+                                        isSelected && timerState.isSoundPlaying -> EmeraldMint
+                                        else -> TealCrystal
+                                    }
+                                )
+                            }
+                        }
+                        if (timerState.selectedSoundscape != FocusSoundscape.SILENT) {
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.VolumeUp,
+                                    contentDescription = "Soundscape Volume",
+                                    tint = TealCrystal,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Slider(
+                                    value = timerState.soundscapeVolume,
+                                    onValueChange = onChangeSoundVolume,
+                                    valueRange = 0.05f..1.0f,
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = EmeraldMint,
+                                        activeTrackColor = EmeraldMint,
+                                        inactiveTrackColor = Color.White.copy(alpha = 0.16f)
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("idle_sound_volume_slider")
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "${(timerState.soundscapeVolume * 100).roundToInt()}%",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                                    color = EmeraldMint
                                 )
                             }
                         }
